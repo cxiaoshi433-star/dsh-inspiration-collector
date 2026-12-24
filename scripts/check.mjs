@@ -19,9 +19,10 @@ assert.ok(pkg.engines.dsh, 'declares the tested DSH range');
 for (const target of ['.', './client', './icon', './locale/*.json', './package.json']) {
   assert.ok(pkg.exports[target], `exports ${target}`);
 }
-for (const file of ['index.js', 'client.js', 'cordis.patch.yml', 'icon.svg', 'LICENSE', 'README.md', 'README.en.md']) {
+for (const file of ['index.js', 'extraction.js', 'client.js', 'cordis.patch.yml', 'icon.svg', 'LICENSE', 'README.md', 'README.en.md']) {
   assert.ok(exists(file), `missing ${file}`);
 }
+assert.ok(pkg.files.includes('extraction.js'), 'extraction helpers are included in the package');
 for (const file of fs.readdirSync(path.join(root, 'locale'))) {
   if (!file.endsWith('.json')) continue;
   const locale = JSON.parse(read('locale/' + file));
@@ -42,6 +43,16 @@ assert.ok(!/localStorage\.setItem\([^\n]*(audio|recording|pcm|wav)/i.test(client
 assert.ok(client.includes('remote.speech'), 'uses the official speech Remote');
 assert.ok(client.includes('store.add(draft)'), 'has a manual save path');
 assert.ok(client.includes('sensevoice-local'), 'selects the local SenseVoice provider');
+assert.ok(client.includes('inspirationCollector/extract'), 'mounts the keyword extraction Remote');
+assert.ok(client.includes('autoExtract'), 'has the automatic extraction switch');
+assert.ok(!client.includes("t('saveHint')"), 'does not use the ambiguous Windows/Command shortcut hint');
+assert.ok(client.includes('saveHintWin') && client.includes('saveHintMac'), 'has platform-specific shortcut hints');
+
+const host = read('index.js');
+assert.ok(host.includes('ctx.llm.stream'), 'host extraction uses the configured DSH LLM service');
+assert.ok(host.includes("reasoningEffort: 'off'"), 'keyword extraction avoids reasoning output');
+assert.ok(host.includes('AbortSignal') || host.includes('signal'), 'host extraction is cancellation-aware');
+assert.ok(!host.includes('console.log(text'), 'never logs note text');
 
 let loaded;
 vm.runInNewContext(client, {

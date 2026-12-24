@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { extractionPrompt, failureMessage, maxAuxiliaryKeywords, parseExtraction } from '../extraction.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const source = fs.readFileSync(path.join(root, 'client.js'), 'utf8');
@@ -13,6 +14,7 @@ const sandbox = {
   console,
   btoa: (value) => Buffer.from(value, 'binary').toString('base64'),
   Date,
+  AbortController,
 };
 vm.runInNewContext(source, sandbox, { filename: 'client.js' });
 assert.ok(registration, 'client module registers with the module loader');
@@ -31,7 +33,7 @@ const plugin = registration.factory((name) => {
   if (name === 'react') return fakeReact;
   throw new Error('unexpected client module: ' + name);
 });
-assert.deepEqual(Array.from(plugin.inject), ['slots', 'locale']);
+assert.deepEqual(Array.from(plugin.inject), ['slots', 'locale', 'remote']);
 const T = plugin.__testing;
 assert.ok(T);
 
@@ -64,6 +66,10 @@ assert.deepEqual(Array.from(snap.state.notes, (note) => note.id), ['legacy-b', '
 assert.equal(snap.state.notes[0].createdAt, 1793699384170);
 assert.equal(snap.state.notes[1].createdAt, 1793699321666);
 assert.equal(snap.state.notes[0].updatedAt, 1793699384170);
+assert.equal(snap.state.version, 2);
+assert.equal(snap.state.autoExtract, true);
+assert.equal(snap.state.notes[0].keywordsState, 'idle');
+assert.deepEqual(Array.from(snap.state.notes[0].keywords), []);
 assert.equal(snap.state.notes[1].text, '旧灵感 A：把咖啡的香气写下来。');
 assert.equal(store.consumeMigrationCount(), 2);
 assert.equal(store.consumeMigrationCount(), 0);
@@ -98,7 +104,8 @@ const exported = store.exportJson();
 assert.equal(exported.ok, true);
 const parsed = JSON.parse(exported.json);
 assert.equal(parsed.app, 'dsh-inspiration-collector');
-assert.equal(parsed.version, 1);
+assert.equal(parsed.version, 2);
+assert.equal(parsed.autoExtract, true);
 assert.equal(parsed.notes.length, 3);
 const otherStorage = makeStorage();
 const other = T.createStore(otherStorage, () => clock);
@@ -180,5 +187,200 @@ assert.equal(badStore.getSnapshot().error, 'read');
 assert.equal(badStorage.getItem(T.STORE_KEY), '{broken');
 assert.equal(badStore.add('should not overwrite').ok, false);
 assert.equal(badStorage.getItem(T.STORE_KEY), '{broken');
+
+// Keyword fields: AI results, keyword search, manual edits, stale protection and the auto switch.
+const keywordStorage = makeStorage();
+const keywordStore = T.createStore(keywordStorage, () => clock);
+assert.equal(keywordStore.add('今天想到一个开头').ok, true);
+let keywordSnap = keywordStore.getSnapshot();
+let keywordNote = keywordSnap.state.notes[0];
+assert.equal(keywordNote.keywordsState, 'idle');
+assert.equal(keywordStore.applyAutoKeywords(keywordNote.id, keywordNote.text, {
+  theme: '旋律', keywords: ['副歌', '伴奏', '副歌', '旋律'],
+}).ok, true);
+keywordSnap = keywordStore.getSnapshot();
+keywordNote = keywordSnap.state.notes[0];
+assert.equal(keywordNote.theme, '旋律');
+assert.deepEqual(Array.from(keywordNote.keywords), ['副歌', '伴奏']);
+assert.equal(keywordNote.keywordsState, 'ready');
+assert.equal(keywordNote.keywordsManual, false);
+assert.equal(T.filterNotes(keywordSnap.state.notes, '副歌', '').length, 1);
+assert.equal(T.filterNotes(keywordSnap.state.notes, '旋律', '').length, 1);
+const keywordExport = JSON.parse(keywordStore.exportJson().json);
+assert.equal(keywordExport.version, 2);
+assert.equal(keywordExport.notes[0].theme, '旋律');
+assert.deepEqual(Array.from(keywordExport.notes[0].keywords), ['副歌', '伴奏']);
+
+const sixWords = keywordStore.saveManualKeywords(keywordNote.id, '舞台灯光', ['一', '二', '三', '四', '五', '六']);
+assert.equal(sixWords.ok, false);
+assert.equal(sixWords.error, 'too-many-keywords');
+assert.equal(keywordStore.saveManualKeywords(keywordNote.id, '舞台灯光', ['节奏', '期待', '停顿']).ok, true);
+keywordNote = keywordStore.getSnapshot().state.notes[0];
+assert.equal(keywordNote.theme, '舞台灯光');
+assert.deepEqual(Array.from(keywordNote.keywords), ['节奏', '期待', '停顿']);
+assert.equal(keywordNote.keywordsManual, true);
+assert.equal(T.filterNotes(keywordStore.getSnapshot().state.notes, '舞台灯光', '').length, 1);
+
+clock += 100;
+assert.equal(keywordStore.update(keywordNote.id, '今天想到一个开头，再加上一段新的旋律', clock).ok, true);
+keywordNote = keywordStore.getSnapshot().state.notes[0];
+assert.equal(keywordNote.keywordsStale, true);
+assert.equal(keywordNote.theme, '舞台灯光');
+assert.equal(keywordNote.keywords.length, 3);
+assert.equal(keywordStore.applyAutoKeywords(keywordNote.id, keywordNote.text, { theme: '自动覆盖', keywords: ['不应该写入'] }).ok, false);
+assert.equal(keywordStore.getSnapshot().state.notes[0].theme, '舞台灯光');
+assert.equal(keywordStore.keepManualKeywords(keywordNote.id).ok, true);
+assert.equal(keywordStore.getSnapshot().state.notes[0].keywordsStale, false);
+clock += 100;
+assert.equal(keywordStore.update(keywordNote.id, '又改了一次开头和旋律', clock).ok, true);
+assert.equal(keywordStore.getSnapshot().state.notes[0].keywordsStale, true);
+assert.equal(keywordStore.applyRegeneratedKeywords(keywordNote.id, keywordStore.getSnapshot().state.notes[0].text, {
+  theme: '新主题', keywords: ['新词一', '新词二'],
+}).ok, true);
+keywordNote = keywordStore.getSnapshot().state.notes[0];
+assert.equal(keywordNote.theme, '新主题');
+assert.equal(keywordNote.keywordsManual, false);
+assert.equal(keywordNote.keywordsStale, false);
+assert.equal(keywordNote.keywordsState, 'ready');
+
+clock += 100;
+assert.equal(keywordStore.update(keywordNote.id, '再次修改非手动的正文', clock).ok, true);
+keywordNote = keywordStore.getSnapshot().state.notes[0];
+assert.equal(keywordNote.theme, '');
+assert.equal(keywordNote.keywords.length, 0);
+assert.equal(keywordNote.keywordsState, 'idle');
+
+assert.equal(keywordStore.setAutoExtract(false).ok, true);
+clock += 100;
+assert.equal(keywordStore.add('关闭自动提炼后的新笔记').ok, true);
+let closedNote = keywordStore.getSnapshot().state.notes[0];
+assert.equal(keywordStore.getSnapshot().state.autoExtract, false);
+assert.equal(closedNote.keywordsState, 'idle');
+assert.equal(keywordStore.applyAutoKeywords(closedNote.id, closedNote.text, { theme: '不该出现', keywords: [] }).ok, false);
+assert.equal(keywordStore.setAutoExtract(true).ok, true);
+assert.equal(keywordStore.getSnapshot().state.autoExtract, true);
+closedNote = keywordStore.getSnapshot().state.notes[0];
+assert.equal(keywordStore.saveManualKeywords(closedNote.id, '手动词', ['友词']).ok, true);
+assert.equal(keywordStore.failRegeneratedKeywords(closedNote.id, closedNote.text, '模拟失败').ok, true);
+assert.equal(keywordStore.getSnapshot().state.notes[0].keywordsState, 'error');
+assert.equal(keywordStore.getSnapshot().state.notes[0].theme, '手动词');
+assert.equal(keywordStore.keepManualKeywords(closedNote.id).ok, true);
+assert.equal(keywordStore.getSnapshot().state.notes[0].keywordsError, '');
+assert.equal(keywordStore.getSnapshot().state.notes[0].keywordsState, 'ready');
+
+// Pure extraction helpers: length caps, JSON fences, duplicate removal and failure messages.
+assert.equal(maxAuxiliaryKeywords('x'.repeat(20)), 2);
+assert.equal(maxAuxiliaryKeywords('x'.repeat(21)), 3);
+assert.equal(maxAuxiliaryKeywords('x'.repeat(80)), 3);
+assert.equal(maxAuxiliaryKeywords('x'.repeat(81)), 4);
+assert.equal(maxAuxiliaryKeywords('x'.repeat(200)), 4);
+assert.equal(maxAuxiliaryKeywords('x'.repeat(201)), 5);
+const shortParsed = parseExtraction('```json\n{"theme":"副歌留白","keywords":["节奏","期待","节奏","副歌留白","停顿","多余"]}\n```', '一句很短的话');
+assert.equal(shortParsed.theme, '副歌留白');
+assert.deepEqual(Array.from(shortParsed.keywords), ['节奏', '期待']);
+const longParsed = parseExtraction('模型说：{"theme":"创作方法","keywords":["结构","动机","转折","留白","收束","第六个"]}', '很长的笔记'.repeat(60));
+assert.equal(longParsed.keywords.length, 5);
+assert.equal(longParsed.keywords[4], '收束');
+assert.throws(() => parseExtraction('不是 JSON', '原文'), /格式不正确/);
+assert.throws(() => parseExtraction('{"theme":"","keywords":["空"]}', '原文'), /主题词/);
+assert.equal(extractionPrompt('只应出现原文').includes('只应出现原文'), true);
+assert.equal(failureMessage({ code: 'ACCOUNT_SIGN_IN_REQUIRED' }).includes('未登录'), true);
+assert.equal(failureMessage({ code: 'RATE_LIMIT' }).includes('频繁'), true);
+assert.equal(failureMessage({ code: 'SOMETHING_ELSE' }).includes('暂时不可用'), true);
+assert.equal(T.EXTRACTION_CONTRIBUTION.package, 'dsh-inspiration-collector');
+assert.equal(T.EXTRACTION_CONTRIBUTION.descriptors.length, 1);
+assert.equal(T.EXTRACTION_CONTRIBUTION.descriptors[0].namespace, 'inspirationCollector');
+assert.equal(T.EXTRACTION_CONTRIBUTION.descriptors[0].method, 'extract');
+const extractionDescriptor = T.EXTRACTION_CONTRIBUTION.descriptors[0];
+assert.equal(extractionDescriptor.parameters[0].codec.mode, 'strict');
+assert.equal(typeof extractionDescriptor.parameters[0].codec.create, 'function');
+assert.equal(extractionDescriptor.parameters[0].wire, 'text');
+assert.equal(extractionDescriptor.parameters[0].source, 'json');
+assert.equal(extractionDescriptor.cancellation.parameter, 'signal');
+assert.equal(extractionDescriptor.result.mode, 'strict');
+assert.equal(typeof extractionDescriptor.result.create, 'function');
+const recovered = T.normalizeNote({
+  id: 'recovered', text: '旧笔记', createdAt: 1, updatedAt: 1,
+  keywordsState: 'error', keywordsError: '自动提炼服务还没有准备好，请稍后重试。',
+});
+assert.equal(recovered.keywordsState, 'idle', 'a previous local service-not-ready error retries after reload');
+assert.equal(recovered.keywordsError, '');
+
+// Background runner: at most two auto jobs, queued work, errors, manual retry and stop-on-switch-off.
+function deferredExtract(calls) {
+  return function (text, signal) {
+    return new Promise((resolve, reject) => {
+      const entry = { text, signal, resolve, reject };
+      calls.push(entry);
+      signal.addEventListener('abort', () => {
+        const error = new Error('aborted'); error.name = 'AbortError'; reject(error);
+      }, { once: true });
+    });
+  };
+}
+const tick = async () => { await new Promise((resolve) => setTimeout(resolve, 0)); };
+let runClock = 2000000000000;
+let runStore = T.createStore(makeStorage(), () => runClock);
+runClock += 1000; assert.equal(runStore.add('第一条等待提炼的笔记').ok, true);
+runClock += 1000; assert.equal(runStore.add('第二条等待提炼的笔记').ok, true);
+runClock += 1000; assert.equal(runStore.add('第三条等待提炼的笔记').ok, true);
+const autoCalls = [];
+const runner = T.createExtractionRunner(runStore, deferredExtract(autoCalls));
+runner.refresh();
+await tick();
+assert.equal(autoCalls.length, 2, 'only two automatic requests start at once');
+assert.equal(Object.keys(runner.getSnapshot()).length, 2);
+autoCalls[0].resolve({ ok: true, value: { theme: '主题甲', keywords: ['甲词', '乙词'] } });
+await tick();
+assert.equal(autoCalls.length, 3, 'the queued note starts after a slot frees');
+assert.equal(runStore.getSnapshot().state.notes.filter((note) => note.keywordsState === 'ready').length, 1);
+autoCalls[1].resolve({ ok: true, value: { theme: '主题乙', keywords: ['乙词'] } });
+autoCalls[2].resolve({ ok: true, value: { theme: '主题丙', keywords: [] } });
+await tick();
+assert.equal(runStore.getSnapshot().state.notes.filter((note) => note.keywordsState === 'ready').length, 3);
+assert.equal(Object.keys(runner.getSnapshot()).length, 0);
+autoCalls.forEach((call) => assert.equal(call.signal.aborted, false));
+
+runClock += 1000; assert.equal(runStore.add('第四条会失败但不自动重试的笔记').ok, true);
+await tick();
+assert.equal(autoCalls.length, 4);
+autoCalls[3].resolve({ ok: false, error: { code: 'inspiration-collector/extraction-failed', message: '模拟自动失败' } });
+await tick();
+let failedNote = runStore.getSnapshot().state.notes.find((note) => note.text.includes('第四条'));
+assert.equal(failedNote.keywordsState, 'error');
+assert.equal(failedNote.keywordsError, '模拟自动失败');
+runner.refresh();
+await tick();
+assert.equal(autoCalls.length, 4, 'an error is not retried in a loop');
+
+assert.equal(runStore.setAutoExtract(false).ok, true);
+assert.equal(runner.requestReextract(failedNote.id), true);
+await tick();
+assert.equal(autoCalls.length, 5, 'manual retry still works while auto is off');
+autoCalls[4].resolve({ ok: true, value: { theme: '手动主题', keywords: ['手动词'] } });
+await tick();
+failedNote = runStore.getSnapshot().state.notes.find((note) => note.id === failedNote.id);
+assert.equal(failedNote.theme, '手动主题');
+assert.equal(failedNote.keywordsState, 'ready');
+assert.equal(runStore.getSnapshot().state.autoExtract, false);
+runner.dispose();
+
+let abortClock = 2100000000000;
+const abortStore = T.createStore(makeStorage(), () => abortClock);
+abortClock += 1000; assert.equal(abortStore.add('关闭开关时正在提炼的笔记').ok, true);
+const abortCalls = [];
+const abortRunner = T.createExtractionRunner(abortStore, deferredExtract(abortCalls));
+abortRunner.refresh();
+await tick();
+assert.equal(abortCalls.length, 1);
+const inFlightSignal = abortCalls[0].signal;
+assert.equal(abortStore.setAutoExtract(false).ok, true);
+assert.equal(inFlightSignal.aborted, true, 'turning auto off aborts the in-flight automatic request');
+await tick();
+const abortedNote = abortStore.getSnapshot().state.notes[0];
+assert.equal(abortedNote.keywordsState, 'idle', 'an aborted automatic result is not saved');
+assert.equal(abortedNote.keywordsError, '');
+assert.equal(Object.keys(abortRunner.getSnapshot()).length, 0);
+abortRunner.dispose();
 
 console.log('client tests: ok');

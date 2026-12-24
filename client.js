@@ -26,7 +26,8 @@
         subtitle: '想到就记，按时间找回。',
         placeholder: '此刻的灵感是……',
         save: '记下',
-        saveHint: 'Ctrl / ⌘ + Enter 记下 · 只保存在本机',
+        saveHintWin: '按住 Ctrl，再按回车也可记下 · 笔记只存本机',
+        saveHintMac: '按住 ⌘，再按回车也可记下 · 笔记只存本机',
         voiceIdle: '语音转文字',
         voiceStop: '停止并转写',
         voiceCancel: '取消',
@@ -62,7 +63,34 @@
         voiceErrorInvalid: '这段录音无法识别，请再试一次或直接打字。',
         voiceErrorTimeout: '转写超时，请再试一次或直接打字。',
         voiceErrorUnavailable: '本地语音服务暂时不可用，请再试一次或直接打字。',
-        searchPlaceholder: '搜索记下的文字',
+        autoExtract: '自动提炼',
+        autoExtractHintOn: '自动提炼已开启：保存后的笔记文字会发给 DeepSeek，只发送文字。',
+        autoExtractHintOff: '自动提炼已关闭：原文不会发给 DeepSeek。',
+        autoExtractTurnedOn: '自动提炼已开启，会为待提炼的笔记补上关键词。',
+        autoExtractTurnedOff: '自动提炼已关闭，原文不再发给 DeepSeek。',
+        keywordsPending: '正在提炼关键词…',
+        keywordsReextracting: '正在重新提炼关键词…',
+        keywordsRegenerate: '重新提炼',
+        keywordsSearchTitle: '搜索“{word}”',
+        keywordsEdit: '改关键词',
+        keywordsEditTitle: '手动修改关键词',
+        keywordsSave: '保存关键词',
+        keywordsThemeLabel: '主题词',
+        keywordsThemePlaceholder: '用一个短词概括主题',
+        keywordsListLabel: '辅助关键词',
+        keywordsListPlaceholder: '用顿号或逗号分开，最多 5 个',
+        keywordsTooMany: '辅助关键词最多 5 个。',
+        keywordsSaved: '关键词已保存。',
+        keywordsEmpty: '还没有关键词',
+        keywordsAdd: '添加关键词',
+        keywordsNow: '立即提炼',
+        keywordsOff: '自动提炼已关闭',
+        keywordsFailed: '关键词没提炼出来：{message}',
+        keywordsFailedUnknown: '模型暂时不可用，请重试。',
+        keywordsRetry: '重试',
+        keywordsStale: '原文已改，这些关键词可能过期了。',
+        keywordsKeep: '保留我的关键词',
+        searchPlaceholder: '搜索原文或关键词',
         dateLabel: '按日期筛选',
         clearDate: '清除日期',
         resultCount: '符合条件 {count} 条',
@@ -104,7 +132,8 @@
         subtitle: 'Catch it now. Find it by time.',
         placeholder: 'What just sparked…',
         save: 'Save note',
-        saveHint: 'Ctrl / ⌘ + Enter to save · stored only on this computer',
+        saveHintWin: 'Hold Ctrl and press Enter to save · notes stay on this computer',
+        saveHintMac: 'Hold ⌘ and press Return to save · notes stay on this computer',
         voiceIdle: 'Voice to text',
         voiceStop: 'Stop and transcribe',
         voiceCancel: 'Cancel',
@@ -140,7 +169,34 @@
         voiceErrorInvalid: 'That recording could not be recognised. Try again or type instead.',
         voiceErrorTimeout: 'Transcription timed out. Try again or type instead.',
         voiceErrorUnavailable: 'The local speech service is temporarily unavailable. Try again or type instead.',
-        searchPlaceholder: 'Search your notes',
+        autoExtract: 'Auto keywords',
+        autoExtractHintOn: 'Auto keywords is on: saved note text is sent to DeepSeek for extraction. Text only.',
+        autoExtractHintOff: 'Auto keywords is off: note text is not sent to DeepSeek.',
+        autoExtractTurnedOn: 'Auto keywords is on. Pending notes will get keywords.',
+        autoExtractTurnedOff: 'Auto keywords is off. Note text is no longer sent to DeepSeek.',
+        keywordsPending: 'Extracting keywords…',
+        keywordsReextracting: 'Re-extracting keywords…',
+        keywordsRegenerate: 'Extract again',
+        keywordsSearchTitle: 'Search for “{word}”',
+        keywordsEdit: 'Edit keywords',
+        keywordsEditTitle: 'Edit keywords manually',
+        keywordsSave: 'Save keywords',
+        keywordsThemeLabel: 'Theme word',
+        keywordsThemePlaceholder: 'Sum up the theme in a short phrase',
+        keywordsListLabel: 'Supporting keywords',
+        keywordsListPlaceholder: 'Separate with commas, up to 5',
+        keywordsTooMany: 'Up to 5 supporting keywords.',
+        keywordsSaved: 'Keywords saved.',
+        keywordsEmpty: 'No keywords yet',
+        keywordsAdd: 'Add keywords',
+        keywordsNow: 'Extract now',
+        keywordsOff: 'Auto keywords is off',
+        keywordsFailed: 'Keywords were not extracted: {message}',
+        keywordsFailedUnknown: 'The model is temporarily unavailable. Try again.',
+        keywordsRetry: 'Retry',
+        keywordsStale: 'The note text changed, so these keywords may be out of date.',
+        keywordsKeep: 'Keep my keywords',
+        searchPlaceholder: 'Search notes or keywords',
         dateLabel: 'Filter by date',
         clearDate: 'Clear date',
         resultCount: '{count} matching notes',
@@ -238,6 +294,44 @@
         return Number.isFinite(number) && number > 0 ? number : null;
       }
 
+      function normalizePhrase(value, maxLength) {
+        if (typeof value !== 'string') return '';
+        let text = value.replace(/\s+/g, ' ').trim();
+        text = text.replace(/^[\s"'“”‘’`#]+|[\s"'“”‘’`#]+$/g, '');
+        text = text.replace(/[。.!！?？,，;；、]+$/g, '');
+        const chars = Array.from(text);
+        if (chars.length > maxLength) text = chars.slice(0, maxLength).join('');
+        return text;
+      }
+
+      function normalizeKeywords(value, theme, limit) {
+        if (!Array.isArray(value)) return [];
+        const out = [];
+        const seen = new Set();
+        if (theme) seen.add(theme.toLocaleLowerCase());
+        for (const raw of value) {
+          const word = normalizePhrase(raw, 12);
+          if (word === '') continue;
+          const key = word.toLocaleLowerCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          out.push(word);
+          if (out.length >= limit) break;
+        }
+        return out;
+      }
+
+      function defaultKeywordFields() {
+        return {
+          theme: '',
+          keywords: [],
+          keywordsManual: false,
+          keywordsStale: false,
+          keywordsState: 'idle',
+          keywordsError: '',
+        };
+      }
+
       function normalizeNote(raw) {
         if (!raw || typeof raw !== 'object') return null;
         const text = normalizeText(raw.text);
@@ -248,7 +342,29 @@
         const id = typeof raw.id === 'string' && raw.id.trim() !== ''
           ? raw.id.trim()
           : 'n' + createdAt.toString(36) + '-' + hashString(text);
-        return { id: id, text: text, createdAt: createdAt, updatedAt: updated === null || updated > MAX_DATE_MS ? createdAt : updated };
+        const theme = normalizePhrase(raw.theme, 16);
+        const keywords = normalizeKeywords(raw.keywords, theme, 5);
+        const manual = raw.keywordsManual === true;
+        let state = raw.keywordsState === 'ready' || raw.keywordsState === 'error'
+          ? raw.keywordsState
+          : (theme !== '' || keywords.length > 0 ? 'ready' : 'idle');
+        let error = typeof raw.keywordsError === 'string' ? raw.keywordsError.slice(0, 300) : '';
+        if (state === 'error' && !manual && error.indexOf('自动提炼服务还没有准备好') !== -1) {
+          state = 'idle';
+          error = '';
+        }
+        return {
+          id: id,
+          text: text,
+          createdAt: createdAt,
+          updatedAt: updated === null || updated > MAX_DATE_MS ? createdAt : updated,
+          theme: theme,
+          keywords: keywords,
+          keywordsManual: manual,
+          keywordsStale: manual && raw.keywordsStale === true,
+          keywordsState: state,
+          keywordsError: error,
+        };
       }
 
       function sortNotes(notes) {
@@ -258,7 +374,7 @@
       }
 
       function emptyState() {
-        return { version: 1, notes: [], legacyMigrated: false, legacyMigratedAt: null };
+        return { version: 2, notes: [], autoExtract: true, legacyMigrated: false, legacyMigratedAt: null };
       }
 
       function normalizeState(raw) {
@@ -269,8 +385,9 @@
           if (note !== null && !byId.has(note.id)) byId.set(note.id, note);
         }
         return {
-          version: 1,
+          version: 2,
           notes: sortNotes(Array.from(byId.values())),
+          autoExtract: raw.autoExtract !== false,
           legacyMigrated: raw.legacyMigrated === true,
           legacyMigratedAt: typeof raw.legacyMigratedAt === 'string' ? raw.legacyMigratedAt : null,
         };
@@ -309,12 +426,12 @@
           // The legacy key itself is never modified, so the source remains available.
         }
         return {
-          state: {
-            version: 1,
+          state: Object.assign({}, state, {
+            version: 2,
             notes: sortNotes(Array.from(byId.values())),
             legacyMigrated: true,
             legacyMigratedAt: new Date().toISOString(),
-          },
+          }),
           migrated: migrated,
         };
       }
@@ -363,6 +480,21 @@
           return { ok: true };
         }
 
+        function snapshotState(overrides) {
+          return Object.assign({}, state, { version: 2 }, overrides);
+        }
+
+        function changeNote(id, changes) {
+          let found = false;
+          const notes = state.notes.map(function (note) {
+            if (note.id !== id) return note;
+            found = true;
+            return Object.assign({}, note, changes);
+          });
+          if (!found) return { ok: false, error: 'missing' };
+          return commit(snapshotState({ notes: sortNotes(notes) }));
+        }
+
         return {
           getSnapshot: function () { return snapshot; },
           subscribe: function (listener) {
@@ -378,26 +510,114 @@
             const value = normalizeText(text);
             if (!value) return { ok: false, error: 'empty' };
             const createdAt = typeof at === 'number' && Number.isFinite(at) ? at : now();
-            const note = { id: newId(createdAt), text: value, createdAt: createdAt, updatedAt: createdAt };
-            return commit({ version: 1, notes: sortNotes(state.notes.concat(note)), legacyMigrated: state.legacyMigrated, legacyMigratedAt: state.legacyMigratedAt });
+            const note = Object.assign(defaultKeywordFields(), {
+              id: newId(createdAt), text: value, createdAt: createdAt, updatedAt: createdAt,
+            });
+            return commit(snapshotState({ notes: sortNotes(state.notes.concat(note)) }));
           },
           update: function (id, text, at) {
             const value = normalizeText(text);
             if (!value) return { ok: false, error: 'empty' };
             let found = false;
+            let changed = false;
             const updatedAt = Math.max(typeof at === 'number' && Number.isFinite(at) ? at : now(), 1);
             const notes = state.notes.map(function (note) {
               if (note.id !== id) return note;
               found = true;
-              return { id: note.id, text: value, createdAt: note.createdAt, updatedAt: Math.max(updatedAt, note.updatedAt) };
+              if (value === note.text) return note;
+              changed = true;
+              const next = Object.assign({}, note, {
+                text: value,
+                updatedAt: Math.max(updatedAt, note.updatedAt),
+              });
+              if (note.keywordsManual) {
+                next.keywordsStale = note.theme !== '' || note.keywords.length > 0;
+                next.keywordsError = '';
+                next.keywordsState = 'ready';
+              } else {
+                Object.assign(next, defaultKeywordFields());
+              }
+              return next;
             });
             if (!found) return { ok: false, error: 'missing' };
-            return commit({ version: 1, notes: sortNotes(notes), legacyMigrated: state.legacyMigrated, legacyMigratedAt: state.legacyMigratedAt });
+            if (!changed) return { ok: true, unchanged: true };
+            return commit(snapshotState({ notes: sortNotes(notes) }));
           },
           remove: function (id) {
             const notes = state.notes.filter(function (note) { return note.id !== id; });
             if (notes.length === state.notes.length) return { ok: false, error: 'missing' };
-            return commit({ version: 1, notes: notes, legacyMigrated: state.legacyMigrated, legacyMigratedAt: state.legacyMigratedAt });
+            return commit(snapshotState({ notes: notes }));
+          },
+          setAutoExtract: function (enabled) {
+            const value = enabled !== false;
+            if (state.autoExtract === value) return { ok: true, unchanged: true };
+            return commit(snapshotState({ autoExtract: value }));
+          },
+          saveManualKeywords: function (id, theme, keywords) {
+            const cleanTheme = normalizePhrase(theme, 16);
+            const cleanKeywords = normalizeKeywords(keywords, cleanTheme, 100);
+            if (cleanKeywords.length > 5) return { ok: false, error: 'too-many-keywords' };
+            return changeNote(id, {
+              theme: cleanTheme,
+              keywords: cleanKeywords,
+              keywordsManual: true,
+              keywordsStale: false,
+              keywordsState: 'ready',
+              keywordsError: '',
+            });
+          },
+          applyAutoKeywords: function (id, sourceText, data) {
+            const note = state.notes.find(function (item) { return item.id === id; });
+            if (!note || note.text !== sourceText || note.keywordsManual || !state.autoExtract) {
+              return { ok: false, error: 'discarded' };
+            }
+            const theme = normalizePhrase(data && data.theme, 16);
+            if (theme === '') return { ok: false, error: 'empty-theme' };
+            const keywords = normalizeKeywords(data && data.keywords, theme, 5);
+            return changeNote(id, {
+              theme: theme,
+              keywords: keywords,
+              keywordsManual: false,
+              keywordsStale: false,
+              keywordsState: 'ready',
+              keywordsError: '',
+            });
+          },
+          applyRegeneratedKeywords: function (id, sourceText, data) {
+            const note = state.notes.find(function (item) { return item.id === id; });
+            if (!note || note.text !== sourceText) return { ok: false, error: 'discarded' };
+            const theme = normalizePhrase(data && data.theme, 16);
+            if (theme === '') return { ok: false, error: 'empty-theme' };
+            const keywords = normalizeKeywords(data && data.keywords, theme, 5);
+            return changeNote(id, {
+              theme: theme,
+              keywords: keywords,
+              keywordsManual: false,
+              keywordsStale: false,
+              keywordsState: 'ready',
+              keywordsError: '',
+            });
+          },
+          failAutoKeywords: function (id, sourceText, message) {
+            const note = state.notes.find(function (item) { return item.id === id; });
+            if (!note || note.text !== sourceText || note.keywordsManual || !state.autoExtract) {
+              return { ok: false, error: 'discarded' };
+            }
+            return changeNote(id, {
+              keywordsState: 'error',
+              keywordsError: typeof message === 'string' ? message.slice(0, 300) : '',
+            });
+          },
+          failRegeneratedKeywords: function (id, sourceText, message) {
+            const note = state.notes.find(function (item) { return item.id === id; });
+            if (!note || note.text !== sourceText) return { ok: false, error: 'discarded' };
+            return changeNote(id, {
+              keywordsState: 'error',
+              keywordsError: typeof message === 'string' ? message.slice(0, 300) : '',
+            });
+          },
+          keepManualKeywords: function (id) {
+            return changeNote(id, { keywordsStale: false, keywordsError: '', keywordsState: 'ready' });
           },
           importJson: function (text) {
             let parsed;
@@ -425,7 +645,7 @@
             }
             const count = added + updated;
             if (count === 0) return { ok: true, count: 0, added: 0, updated: 0, conflicts: conflicts };
-            const result = commit({ version: 1, notes: sortNotes(Array.from(byId.values())), legacyMigrated: state.legacyMigrated, legacyMigratedAt: state.legacyMigratedAt });
+            const result = commit(snapshotState({ notes: sortNotes(Array.from(byId.values())) }));
             return result.ok ? { ok: true, count: count, added: added, updated: updated, conflicts: conflicts } : result;
           },
           exportJson: function () {
@@ -434,10 +654,15 @@
               ok: true,
               json: JSON.stringify({
                 app: APP_ID,
-                version: 1,
+                version: 2,
                 exportedAt: new Date().toISOString(),
+                autoExtract: state.autoExtract,
                 notes: sortNotes(state.notes).map(function (note) {
-                  return { id: note.id, text: note.text, createdAt: note.createdAt, updatedAt: note.updatedAt };
+                  return {
+                    id: note.id, text: note.text, createdAt: note.createdAt, updatedAt: note.updatedAt,
+                    theme: note.theme, keywords: note.keywords, keywordsManual: note.keywordsManual,
+                    keywordsStale: note.keywordsStale, keywordsState: note.keywordsState, keywordsError: note.keywordsError,
+                  };
                 }),
               }, null, 2),
             };
@@ -448,7 +673,8 @@
       function filterNotes(notes, query, date) {
         const needle = query.trim().toLowerCase();
         return notes.filter(function (note) {
-          if (needle !== '' && note.text.toLowerCase().indexOf(needle) === -1) return false;
+          const haystack = (note.text + '\n' + (note.theme || '') + '\n' + (note.keywords || []).join('\n')).toLowerCase();
+          if (needle !== '' && haystack.indexOf(needle) === -1) return false;
           if (date !== '' && localDateKey(note.createdAt) !== date) return false;
           return true;
         });
@@ -728,7 +954,37 @@
         '.ic-note-actions .ic-link{font-size:12px;color:var(--dsw-alias-label-tertiary);font-weight:500}',
         '.ic-note-actions .ic-link:hover{color:var(--dsw-alias-label-primary)}',
         '.ic-note-actions .ic-link.ic-danger:hover{color:var(--dsw-alias-state-error-primary)}',
-        '.ic-note-text{margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font-size:15px;line-height:1.72;color:var(--dsw-alias-label-primary)}',
+        '.ic-note-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px 18px}',
+        '.ic-note-keywords{flex:1 1 auto;min-width:0}',
+        '.ic-note-side{display:flex;flex:0 0 auto;flex-direction:column;align-items:flex-end;gap:5px}',
+        '.ic-theme{margin:0;font-size:20px;line-height:1.35;font-weight:700;letter-spacing:-0.015em;color:var(--dsw-alias-brand-primary);overflow-wrap:anywhere}',
+        '.ic-keywords{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}',
+        '.ic-keyword{display:inline-flex;align-items:center;min-height:24px;padding:0 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1.2;cursor:pointer;transition:border-color .14s ease,color .14s ease,background .14s ease}',
+        '.ic-keyword:hover{border-color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 9%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary)}',
+        '.ic-keyword:focus-visible,.ic-kw-input:focus-visible,.ic-switch:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
+        '.ic-kw-state{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;min-height:26px;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-tertiary)}',
+        '.ic-kw-state[data-tone="error"]{color:var(--dsw-alias-state-error-primary)}',
+        '.ic-kw-state[data-tone="warn"]{color:var(--dsw-alias-state-warn-primary)}',
+        '.ic-kw-state+.ic-keywords{margin-top:5px}',
+        '.ic-kw-state .ic-link{font-size:12px}',
+        '.ic-kw-alert{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin-top:6px;padding:7px 9px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary) 35%,var(--dsw-alias-border-l1));border-radius:8px;background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 8%,var(--dsw-alias-bg-layer-1));font-size:12px;line-height:1.5;color:var(--dsw-alias-state-warn-primary)}',
+        '.ic-kw-loading{display:inline-flex;align-items:center;gap:7px}',
+        '.ic-kw-editor{display:flex;flex-direction:column;gap:9px;width:100%;padding-top:2px}',
+        '.ic-kw-field{display:flex;flex-direction:column;gap:4px;font-size:12px;line-height:1.4;color:var(--dsw-alias-label-secondary)}',
+        '.ic-kw-input{display:block;width:100%;box-sizing:border-box;min-height:36px;padding:6px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:9px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;line-height:1.4}',
+        '.ic-kw-input::placeholder{color:var(--dsw-alias-label-tertiary)}',
+        '.ic-kw-editor .ic-edit-footer{justify-content:flex-start}',
+        '.ic-kw-editor .ic-kw-save{margin-left:auto}',
+        '.ic-kw-error{padding:7px 9px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 40%,var(--dsw-alias-border-l1));border-radius:8px;background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 8%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:1.5}',
+        '.ic-switch{display:inline-flex;align-items:center;gap:7px;min-height:32px;padding:0 5px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1;cursor:pointer}',
+        '.ic-switch:hover{color:var(--dsw-alias-label-primary)}',
+        '.ic-switch-track{position:relative;display:inline-block;width:30px;height:18px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-2);transition:background .14s ease,border-color .14s ease}',
+        '.ic-switch-thumb{position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--dsw-alias-label-tertiary);transition:transform .14s ease,background .14s ease}',
+        '.ic-switch[aria-checked="true"] .ic-switch-track{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-brand-primary)}',
+        '.ic-switch[aria-checked="true"] .ic-switch-thumb{transform:translateX(12px);background:var(--dsw-alias-bg-base)}',
+        '.ic-hint-stack{display:flex;flex-direction:column;gap:2px;min-width:0}',
+        '.ic-ai-hint{color:var(--dsw-alias-label-tertiary)}',
+        '.ic-note-text{margin:11px 0 0;padding-top:11px;border-top:1px solid var(--dsw-alias-border-l1);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font-size:15px;line-height:1.72;color:var(--dsw-alias-label-primary)}',
         '.ic-edit{display:flex;flex-direction:column;gap:9px;margin-top:10px}',
         '.ic-edit textarea{display:block;width:100%;min-height:96px;box-sizing:border-box;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:15px;line-height:1.65;resize:vertical}',
         '.ic-edit-footer{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:12px}',
@@ -737,7 +993,7 @@
         '.ic-empty-title{margin:0;font-size:15px;font-weight:600;color:var(--dsw-alias-label-primary)}',
         '.ic-empty-body{margin:0;font-size:13px;line-height:1.6;color:var(--dsw-alias-label-secondary)}',
         '.ic-file{display:none}',
-        '@media (max-width:640px){.ic-shell{padding:24px 16px 56px}.ic-header{flex-direction:column;gap:14px}.ic-header-actions{justify-content:flex-start}.ic-title{font-size:22px}.ic-btn{min-height:38px}.ic-composer{padding:12px 13px 11px}.ic-search{flex-basis:100%}.ic-date-box{margin-left:auto}.ic-note{padding:14px 14px 13px}}',
+        '@media (max-width:640px){.ic-shell{padding:24px 16px 56px}.ic-header{flex-direction:column;gap:14px}.ic-header-actions{justify-content:flex-start}.ic-title{font-size:22px}.ic-btn{min-height:38px}.ic-composer{padding:12px 13px 11px}.ic-search{flex-basis:100%}.ic-date-box{margin-left:auto}.ic-note{padding:14px 14px 13px}.ic-note-top{flex-direction:column}.ic-note-side{flex-direction:row;align-items:center;justify-content:space-between;width:100%;flex-wrap:wrap}.ic-theme{font-size:19px}.ic-switch{min-height:36px}}',
         '@media (prefers-reduced-motion:reduce){.ic-dot[data-pulse="true"],.ic-progress>span[data-indeterminate="true"]{animation:none}.ic-progress>span[data-indeterminate="true"]{width:100%;opacity:.45}.ic-btn{transition:none}}',
       ].join('\n');
 
@@ -767,7 +1023,159 @@
           h('path', { d: 'm12.5 12.5 4 4', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round' }));
       }
 
-      function apply(ctx) {
+      const EXTRACTION_CONTRIBUTION = Object.freeze({
+        package: 'dsh-inspiration-collector',
+        descriptors: Object.freeze([Object.freeze({
+          id: 'dsh-inspiration-collector#inspirationCollector/extract',
+          service: 'inspirationCollector',
+          namespace: 'inspirationCollector',
+          method: 'extract',
+          description: 'Extract one highlighted theme and supporting keywords from a note.',
+          invocation: { kind: 'direct' },
+          parameters: [{
+            name: 'text',
+            wire: 'text',
+            source: 'json',
+            codec: {
+              mode: 'strict',
+              typeSymbol: 'string',
+              create: function () {
+                return { parse: function (value) { if (typeof value !== 'string') throw new TypeError('Expected string'); return value; } };
+              },
+            },
+          }],
+          cancellation: { parameter: 'signal' },
+          result: {
+            mode: 'strict',
+            typeSymbol: 'InspirationKeywords',
+            create: function () { return { parse: function (value) { return value; } }; },
+          },
+        })]),
+      });
+
+      function createExtractionRunner(store, callExtract) {
+        const jobs = new Map();
+        const listeners = new Set();
+        let snapshot = {};
+        let disposed = false;
+
+        function emit() {
+          const next = {};
+          for (const entry of jobs.entries()) next[entry[0]] = entry[1].kind;
+          snapshot = next;
+          for (const listener of Array.from(listeners)) listener();
+        }
+
+        function cancelJob(id, job) {
+          if (jobs.get(id) !== job) return;
+          job.cancelled = true;
+          job.abort.abort();
+          jobs.delete(id);
+          emit();
+        }
+
+        function readableError(result) {
+          let message = result && result.error ? (result.error.message || result.error.code || '') : '';
+          if (typeof message !== 'string') message = String(message);
+          message = message.replace(/^.*gateway[^:]*:\s*/i, '').replace(/\s+/g, ' ').trim();
+          if (message.length > 160) message = message.slice(0, 159) + '…';
+          return message || 'DeepSeek 暂时没有返回关键词。';
+        }
+
+        async function runJob(noteId, sourceText, kind) {
+          if (disposed) return;
+          const abort = new AbortController();
+          const job = { kind: kind, text: sourceText, abort: abort, cancelled: false };
+          jobs.set(noteId, job);
+          emit();
+          let result;
+          try {
+            result = await callExtract(sourceText, abort.signal);
+          } catch (error) {
+            result = { ok: false, error: { message: error && error.message ? error.message : String(error) } };
+          }
+          if (disposed || job.cancelled || jobs.get(noteId) !== job) return;
+          try {
+            if (result && result.ok) {
+              const applied = kind === 'auto'
+                ? store.applyAutoKeywords(noteId, sourceText, result.value)
+                : store.applyRegeneratedKeywords(noteId, sourceText, result.value);
+              if (!applied.ok && applied.error !== 'discarded') {
+                const message = applied.error === 'empty-theme' ? 'DeepSeek 没有提炼出主题词，请重试。' : '关键词没有保存成功，请重试。';
+                if (kind === 'auto') store.failAutoKeywords(noteId, sourceText, message);
+                else store.failRegeneratedKeywords(noteId, sourceText, message);
+              }
+            } else {
+              const message = readableError(result);
+              if (kind === 'auto') store.failAutoKeywords(noteId, sourceText, message);
+              else store.failRegeneratedKeywords(noteId, sourceText, message);
+            }
+          } finally {
+            if (jobs.get(noteId) === job) {
+              jobs.delete(noteId);
+              emit();
+            }
+            refresh();
+          }
+        }
+
+        function refresh() {
+          if (disposed) return;
+          const state = store.getSnapshot().state;
+          for (const entry of Array.from(jobs.entries())) {
+            const id = entry[0];
+            const job = entry[1];
+            const note = state.notes.find(function (item) { return item.id === id; });
+            if (!note || job.text !== note.text || (job.kind === 'auto' && (!state.autoExtract || note.keywordsManual))) {
+              cancelJob(id, job);
+            }
+          }
+          if (!state.autoExtract) return;
+          let activeAuto = 0;
+          for (const job of jobs.values()) if (job.kind === 'auto') activeAuto += 1;
+          for (const note of state.notes) {
+            if (activeAuto >= 2) break;
+            if (note.keywordsState !== 'idle' || note.keywordsManual || note.keywordsStale || jobs.has(note.id)) continue;
+            activeAuto += 1;
+            void runJob(note.id, note.text, 'auto');
+          }
+        }
+
+        function requestReextract(id) {
+          if (disposed) return false;
+          const note = store.getSnapshot().state.notes.find(function (item) { return item.id === id; });
+          if (!note) return false;
+          const existing = jobs.get(id);
+          if (existing) cancelJob(id, existing);
+          void runJob(id, note.text, 'manual');
+          return true;
+        }
+
+        const unsubscribe = store.subscribe(refresh);
+        return {
+          getSnapshot: function () { return snapshot; },
+          subscribe: function (listener) {
+            listeners.add(listener);
+            return function () { listeners.delete(listener); };
+          },
+          refresh: refresh,
+          requestReextract: requestReextract,
+          dispose: function () {
+            if (disposed) return;
+            disposed = true;
+            unsubscribe();
+            for (const job of jobs.values()) {
+              job.cancelled = true;
+              job.abort.abort();
+            }
+            jobs.clear();
+            emit();
+            listeners.clear();
+          },
+        };
+      }
+
+      async function apply(ctx) {
         const storage = window.localStorage;
         const store = createStore(storage);
         const bridge = {
@@ -795,8 +1203,51 @@
           }, 'inspiration-collector: speech remote presence');
         });
 
+        let extractionMounted = false;
+        let extractionMountError = '';
+        function getExtractionNamespace() {
+          try {
+            const direct = ctx.remote && ctx.remote.inspirationCollector;
+            if (direct) return direct;
+            return typeof ctx.get === 'function' ? ctx.get('remote.inspirationCollector') : undefined;
+          } catch (_error) {
+            return undefined;
+          }
+        }
+        try {
+          await ctx.remote.$mount(EXTRACTION_CONTRIBUTION);
+          extractionMounted = true;
+        } catch (error) {
+          extractionMountError = error && error.message ? String(error.message) : String(error);
+          if (getExtractionNamespace()) extractionMounted = true;
+          console.warn('inspiration-collector: keyword extraction service is unavailable', error);
+        }
+        try {
+          window.localStorage.setItem('dsh.inspiration-collector.diagnostic.v1', JSON.stringify({
+            mounted: extractionMounted,
+            error: extractionMountError,
+            hasRemote: Boolean(ctx.remote),
+            hasNamespace: Boolean(ctx.remote && ctx.remote.inspirationCollector),
+          }));
+        } catch (_error) {}
+        const runner = createExtractionRunner(store, async function (text, signal) {
+          if (!extractionMounted) {
+            return { ok: false, error: { code: 'inspiration-collector/unavailable', message: extractionMountError || '自动提炼服务还没有准备好，请稍后重试。' } };
+          }
+          const namespace = getExtractionNamespace();
+          if (!namespace || typeof namespace.extract !== 'function') {
+            return { ok: false, error: { code: 'inspiration-collector/unavailable', message: '自动提炼服务还没有准备好，请稍后重试。' } };
+          }
+          return await namespace.extract(text, signal);
+        });
+        ctx.effect(() => {
+          runner.refresh();
+          return () => runner.dispose();
+        }, 'inspiration-collector: keyword extraction runner');
+
         function InspirationPage(props) {
           const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+          const jobs = useSyncExternalStore(runner.subscribe, runner.getSnapshot, runner.getSnapshot);
           const notes = snapshot.state.notes;
           const [draft, setDraft] = useState('');
           const [query, setQuery] = useState('');
@@ -804,6 +1255,10 @@
           const [banner, setBanner] = useState(null);
           const [editingId, setEditingId] = useState(null);
           const [editText, setEditText] = useState('');
+          const [keywordEditId, setKeywordEditId] = useState(null);
+          const [themeDraft, setThemeDraft] = useState('');
+          const [keywordsDraft, setKeywordsDraft] = useState('');
+          const [keywordEditError, setKeywordEditError] = useState('');
           const [deletingId, setDeletingId] = useState(null);
           const [phase, setPhase] = useState('idle');
           const [elapsed, setElapsed] = useState(0);
@@ -812,8 +1267,10 @@
           const draftRef = useRef(null);
           const fileRef = useRef(null);
           const editBoxRef = useRef(null);
+          const themeInputRef = useRef(null);
           const confirmDeleteRef = useRef(null);
           const noteActionRefs = useRef(new Map());
+          const keywordActionRefs = useRef(new Map());
           const activeRef = useRef(null);
           const runRef = useRef(0);
           const mountedRef = useRef(true);
@@ -850,6 +1307,10 @@
           useEffect(function () {
             if (deletingId !== null && confirmDeleteRef.current) confirmDeleteRef.current.focus();
           }, [deletingId]);
+
+          useEffect(function () {
+            if (keywordEditId !== null && themeInputRef.current) themeInputRef.current.focus();
+          }, [keywordEditId]);
 
           const localProvider = useMemo(function () {
             return pickLocalProvider(speechInfo.catalog);
@@ -1193,6 +1654,9 @@
           const filtered = useMemo(function () { return filterNotes(notes, query, date); }, [notes, query, date]);
           const busy = phase === 'requesting' || phase === 'recording' || phase === 'transcribing' || phase === 'preparing';
           const hasFilters = query.trim() !== '' || date !== '';
+          const autoExtract = snapshot.state.autoExtract !== false;
+          const isMac = typeof navigator !== 'undefined' && /mac/i.test((navigator.platform || '') + ' ' + (navigator.userAgent || ''));
+          const saveHint = t(isMac ? 'saveHintMac' : 'saveHintWin');
 
           function focusNoteAction(id) {
             const target = noteActionRefs.current.get(id);
@@ -1200,7 +1664,73 @@
             else if (draftRef.current) draftRef.current.focus();
           }
 
+          function focusKeywordAction(id) {
+            const target = keywordActionRefs.current.get(id);
+            if (target && typeof target.focus === 'function') target.focus();
+            else focusNoteAction(id);
+          }
+
+          function startKeywordEdit(note) {
+            setEditingId(null);
+            setEditText('');
+            setDeletingId(null);
+            setKeywordEditId(note.id);
+            setThemeDraft(note.theme || '');
+            setKeywordsDraft((note.keywords || []).join('、'));
+            setKeywordEditError('');
+          }
+
+          function cancelKeywordEdit() {
+            const id = keywordEditId;
+            setKeywordEditId(null);
+            setKeywordEditError('');
+            if (id !== null) window.setTimeout(function () { focusKeywordAction(id); }, 0);
+          }
+
+          function saveKeywordEdit(id) {
+            const parts = String(keywordsDraft || '').split(/[,，、;；\n]+/).map(function (part) { return part.trim(); }).filter(Boolean);
+            const result = store.saveManualKeywords(id, themeDraft, parts);
+            if (result.ok) {
+              setKeywordEditId(null);
+              setKeywordEditError('');
+              flash(t('keywordsSaved'), 'success');
+              window.setTimeout(function () { focusKeywordAction(id); }, 0);
+            } else if (result.error === 'too-many-keywords') {
+              setKeywordEditError(t('keywordsTooMany'));
+            } else {
+              flashStorageError(result);
+            }
+          }
+
+          function reextractNote(id) {
+            if (runner.requestReextract(id)) {
+              setKeywordEditId(null);
+              setKeywordEditError('');
+              flash(t('keywordsReextracting'), 'info');
+            } else {
+              flash(t('keywordsFailedUnknown'), 'error');
+            }
+          }
+
+          function keepKeywords(id) {
+            const result = store.keepManualKeywords(id);
+            if (!flashStorageError(result)) flash(t('keywordsSaved'), 'success');
+          }
+
+          function toggleAutoExtract() {
+            const next = !autoExtract;
+            const result = store.setAutoExtract(next);
+            if (!flashStorageError(result)) flash(t(next ? 'autoExtractTurnedOn' : 'autoExtractTurnedOff'), 'info');
+          }
+
+          function searchKeyword(word) {
+            setQuery(word);
+            setDate('');
+          }
+
           function startEdit(note) {
+            setKeywordEditId(null);
+            setKeywordEditError('');
             setDeletingId(null);
             setEditingId(note.id);
             setEditText(note.text);
@@ -1229,6 +1759,10 @@
               setEditingId(null);
               setEditText('');
             }
+            if (keywordEditId !== null) {
+              setKeywordEditId(null);
+              setKeywordEditError('');
+            }
             setDeletingId(id);
           }
 
@@ -1246,6 +1780,10 @@
               if (editingId === id) {
                 setEditingId(null);
                 setEditText('');
+              }
+              if (keywordEditId === id) {
+                setKeywordEditId(null);
+                setKeywordEditError('');
               }
               flash(t('deleted'), 'info');
               window.setTimeout(function () {
@@ -1327,6 +1865,16 @@
             }
           }
 
+          function handleKeywordEditKeyDown(event, id) {
+            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+              event.preventDefault();
+              saveKeywordEdit(id);
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              cancelKeywordEdit();
+            }
+          }
+
           function renderVoicePanel() {
             if (phase === 'requesting') {
               return h('div', { className: 'ic-voice-panel' },
@@ -1398,6 +1946,75 @@
 
           const input = h('input', { ref: fileRef, className: 'ic-file', type: 'file', accept: 'application/json,.json', onChange: importFile, tabIndex: -1, 'aria-hidden': true });
 
+          function renderKeywordEditor(note) {
+            return h('div', { className: 'ic-kw-editor' },
+              h('label', { className: 'ic-kw-field' },
+                h('span', null, t('keywordsThemeLabel')),
+                h('input', {
+                  ref: themeInputRef, className: 'ic-kw-input', type: 'text', value: themeDraft,
+                  placeholder: t('keywordsThemePlaceholder'), maxLength: 32,
+                  onChange: function (event) { setThemeDraft(event.target.value); },
+                  onKeyDown: function (event) { handleKeywordEditKeyDown(event, note.id); },
+                })),
+              h('label', { className: 'ic-kw-field' },
+                h('span', null, t('keywordsListLabel')),
+                h('input', {
+                  className: 'ic-kw-input', type: 'text', value: keywordsDraft,
+                  placeholder: t('keywordsListPlaceholder'), maxLength: 160,
+                  onChange: function (event) { setKeywordsDraft(event.target.value); },
+                  onKeyDown: function (event) { handleKeywordEditKeyDown(event, note.id); },
+                })),
+              keywordEditError ? h('div', { className: 'ic-kw-error', role: 'alert' }, keywordEditError) : null,
+              h('div', { className: 'ic-edit-footer' },
+                h('button', { type: 'button', className: 'ic-link', onClick: function () { reextractNote(note.id); } }, t('keywordsRegenerate')),
+                h('button', { type: 'button', className: 'ic-link', onClick: cancelKeywordEdit }, t('cancelEdit')),
+                h('button', { type: 'button', className: 'ic-btn ic-btn-small ic-btn-primary ic-kw-save', onClick: function () { saveKeywordEdit(note.id); } }, t('keywordsSave'))));
+          }
+
+          function renderKeywordBlock(note, jobKind) {
+            const content = [];
+            const hasWords = note.theme !== '' || note.keywords.length > 0;
+            const waiting = jobKind !== null || (note.keywordsState === 'idle' && autoExtract && !note.keywordsManual);
+            if (note.theme !== '') content.push(h('h2', { key: 'theme', className: 'ic-theme' }, note.theme));
+            if (note.keywords.length > 0) {
+              content.push(h('div', { key: 'keywords', className: 'ic-keywords' }, note.keywords.map(function (word) {
+                return h('button', {
+                  key: word, type: 'button', className: 'ic-keyword',
+                  title: t('keywordsSearchTitle', { word: word }),
+                  onClick: function () { searchKeyword(word); },
+                }, word);
+              })));
+            }
+            if (waiting) {
+              content.push(h('div', { key: 'waiting', className: 'ic-kw-state', role: 'status' },
+                h('span', { className: 'ic-dot', 'data-pulse': 'true', 'aria-hidden': true }),
+                h('span', null, t(jobKind === 'manual' ? 'keywordsReextracting' : 'keywordsPending'))));
+            }
+            if (note.keywordsState === 'error') {
+              content.push(h('div', { key: 'error', className: 'ic-kw-state', 'data-tone': 'error', role: 'alert' },
+                h('span', null, t('keywordsFailed', { message: note.keywordsError || t('keywordsFailedUnknown') })),
+                h('button', { type: 'button', className: 'ic-link', onClick: function () { reextractNote(note.id); } }, t('keywordsRetry'))));
+            }
+            if (note.keywordsStale) {
+              content.push(h('div', { key: 'stale', className: 'ic-kw-alert', role: 'status' },
+                h('span', null, t('keywordsStale')),
+                h('button', { type: 'button', className: 'ic-link', onClick: function () { reextractNote(note.id); } }, t('keywordsRegenerate')),
+                h('button', { type: 'button', className: 'ic-link', onClick: function () { keepKeywords(note.id); } }, t('keywordsKeep'))));
+            }
+            if (!hasWords && !waiting && note.keywordsState !== 'error') {
+              if (!autoExtract) {
+                content.push(h('div', { key: 'empty', className: 'ic-kw-state' },
+                  h('span', null, t('keywordsOff')),
+                  h('button', { type: 'button', className: 'ic-link', onClick: function () { reextractNote(note.id); } }, t('keywordsNow'))));
+              } else if (note.keywordsManual) {
+                content.push(h('div', { key: 'empty', className: 'ic-kw-state' },
+                  h('span', null, t('keywordsEmpty')),
+                  h('button', { type: 'button', className: 'ic-link', onClick: function () { startKeywordEdit(note); } }, t('keywordsAdd'))));
+              }
+            }
+            return content;
+          }
+
           const list = filtered.length === 0
             ? h('div', { className: 'ic-empty' },
                 h('span', { className: 'ic-empty-mark' }, h(Icon, { size: 26 })),
@@ -1406,25 +2023,43 @@
                 hasFilters ? h('button', { type: 'button', className: 'ic-link', onClick: clearFilters }, t('clearFilters')) : null)
             : filtered.map(function (note) {
                 const isEditing = editingId === note.id;
+                const isEditingKeywords = keywordEditId === note.id;
                 const isDeleting = deletingId === note.id;
+                const jobKind = jobs[note.id] || null;
+                const actionsHidden = isEditing || isEditingKeywords;
                 return h('article', { key: note.id, className: 'ic-note', 'data-note-id': note.id },
-                  h('div', { className: 'ic-note-meta' },
-                    h('time', { className: 'ic-note-time', dateTime: new Date(note.createdAt).toISOString() },
-                      formatTimestamp(note.createdAt),
-                      note.updatedAt > note.createdAt ? h('small', null, '· ' + t('edited')) : null),
-                    h('div', { className: 'ic-note-actions' },
-                      isEditing ? null : h('button', {
-                        type: 'button', className: 'ic-link', onClick: function () { startEdit(note); },
-                        'aria-label': t('edit') + ' ' + formatTimestamp(note.createdAt),
-                        ref: function (element) {
-                          if (element) noteActionRefs.current.set(note.id, element);
-                          else noteActionRefs.current.delete(note.id);
-                        },
-                      }, t('edit')),
-                      isEditing ? null : isDeleting
-                        ? [h('button', { key: 'confirm', ref: confirmDeleteRef, type: 'button', className: 'ic-link ic-danger', onClick: function () { deleteNote(note.id); } }, t('deleteConfirm')),
-                           h('button', { key: 'cancel', type: 'button', className: 'ic-link', onClick: function () { cancelDelete(note.id); } }, t('cancelEdit'))]
-                        : h('button', { type: 'button', className: 'ic-link ic-danger', onClick: function () { requestDelete(note.id); }, 'aria-label': t('delete') + ' ' + formatTimestamp(note.createdAt) }, t('delete')))),
+                  h('div', { className: 'ic-note-top' },
+                    h('div', { className: 'ic-note-keywords' },
+                      isEditingKeywords ? renderKeywordEditor(note) : renderKeywordBlock(note, jobKind)),
+                    h('div', { className: 'ic-note-side' },
+                      h('time', { className: 'ic-note-time', dateTime: new Date(note.createdAt).toISOString() },
+                        formatTimestamp(note.createdAt),
+                        note.updatedAt > note.createdAt ? h('small', null, '· ' + t('edited')) : null),
+                      actionsHidden ? null : h('div', { className: 'ic-note-actions' },
+                        h('button', {
+                          type: 'button', className: 'ic-link', disabled: jobKind !== null,
+                          onClick: function () { reextractNote(note.id); },
+                        }, t('keywordsRegenerate')),
+                        h('button', {
+                          type: 'button', className: 'ic-link', onClick: function () { startKeywordEdit(note); },
+                          'aria-label': t('keywordsEdit') + ' ' + formatTimestamp(note.createdAt),
+                          ref: function (element) {
+                            if (element) keywordActionRefs.current.set(note.id, element);
+                            else keywordActionRefs.current.delete(note.id);
+                          },
+                        }, t('keywordsEdit')),
+                        h('button', {
+                          type: 'button', className: 'ic-link', onClick: function () { startEdit(note); },
+                          'aria-label': t('edit') + ' ' + formatTimestamp(note.createdAt),
+                          ref: function (element) {
+                            if (element) noteActionRefs.current.set(note.id, element);
+                            else noteActionRefs.current.delete(note.id);
+                          },
+                        }, t('edit')),
+                        isDeleting
+                          ? [h('button', { key: 'confirm', ref: confirmDeleteRef, type: 'button', className: 'ic-link ic-danger', onClick: function () { deleteNote(note.id); } }, t('deleteConfirm')),
+                             h('button', { key: 'cancel', type: 'button', className: 'ic-link', onClick: function () { cancelDelete(note.id); } }, t('cancelEdit'))]
+                          : h('button', { type: 'button', className: 'ic-link ic-danger', onClick: function () { requestDelete(note.id); }, 'aria-label': t('delete') + ' ' + formatTimestamp(note.createdAt) }, t('delete'))))),
                   isEditing
                     ? h('div', { className: 'ic-edit' },
                         h('textarea', { ref: editBoxRef, value: editText, 'aria-label': t('edit'), onChange: function (event) { setEditText(event.target.value); }, onKeyDown: function (event) { handleEditKeyDown(event, note.id); } }),
@@ -1442,6 +2077,13 @@
                   h('span', { className: 'ic-mark' }, h(Icon, { size: 26 })),
                   h('div', null, h('h1', { className: 'ic-title' }, t('title')), h('p', { className: 'ic-subtitle' }, t('subtitle')))),
                 h('div', { className: 'ic-header-actions' },
+                  h('button', {
+                    type: 'button', className: 'ic-switch', role: 'switch', 'aria-checked': autoExtract,
+                    'aria-label': t('autoExtract'), title: t(autoExtract ? 'autoExtractHintOn' : 'autoExtractHintOff'),
+                    onClick: toggleAutoExtract,
+                  },
+                  h('span', { className: 'ic-switch-track', 'aria-hidden': true }, h('span', { className: 'ic-switch-thumb' })),
+                  h('span', null, t('autoExtract'))),
                   h('button', { type: 'button', className: 'ic-btn ic-btn-small', onClick: function () { if (fileRef.current) fileRef.current.click(); } }, t('import')),
                   h('button', { type: 'button', className: 'ic-btn ic-btn-small', onClick: exportBackup }, t('export')),
                   input)),
@@ -1454,7 +2096,9 @@
                 }),
                 renderVoicePanel(),
                 h('div', { className: 'ic-composer-footer' },
-                  h('span', { className: 'ic-hint' }, t('saveHint')),
+                  h('span', { className: 'ic-hint-stack' },
+                    h('span', { className: 'ic-hint' }, saveHint),
+                    h('span', { className: 'ic-hint ic-ai-hint' }, t(autoExtract ? 'autoExtractHintOn' : 'autoExtractHintOff'))),
                   h('div', { className: 'ic-footer-actions' },
                     microphoneButton,
                     h('button', { type: 'button', className: 'ic-btn ic-btn-primary', disabled: normalizeText(draft) === '' || busy, onClick: saveDraft }, t('save'))))),
@@ -1488,16 +2132,19 @@
       }
 
       return {
-        inject: ['slots', 'locale'],
+        inject: ['slots', 'locale', 'remote'],
         apply: apply,
         __testing: {
           STORE_KEY: STORE_KEY,
           LEGACY_KEY: LEGACY_KEY,
           LEGACY_BACKUP_KEY: LEGACY_BACKUP_KEY,
           normalizeNote: normalizeNote,
+          normalizeKeywords: normalizeKeywords,
           sortNotes: sortNotes,
           createStore: createStore,
           filterNotes: filterNotes,
+          createExtractionRunner: createExtractionRunner,
+          EXTRACTION_CONTRIBUTION: EXTRACTION_CONTRIBUTION,
           localDateKey: localDateKey,
           encodeWave: encodeWave,
           audioBase64: audioBase64,

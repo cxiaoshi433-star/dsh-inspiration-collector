@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Inspiration collector",
-    "description": "Open Inspiration collector from the left sidebar, type or use DeepSeek Harness built-in speech-to-text, and keep each entry in a reverse-chronological stream. Supports full-text search, date filtering, editing, deletion, export and import. Notes stay on this computer; audio is used only for the current transcription and is never saved as a file. Speech requires the built-in Voice input plugin to be enabled, and local speech requires a one-time model download."
+    "description": "Open Inspiration collector from the left sidebar, type or use DeepSeek Harness built-in speech-to-text, and keep every entry in reverse-chronological order. After saving, DeepSeek extracts one highlighted theme word and 0–5 supporting keywords that are also searchable; you can edit them, extract again, filter by date, export and import. An Auto keywords switch turns extraction off: while on, only saved note text is sent to DeepSeek. Notes stay on this computer; audio is used only for the current transcription and is never saved as a file. Speech requires the built-in Voice input plugin and a one-time local model download."
   }
 }

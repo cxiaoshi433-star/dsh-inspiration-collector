@@ -1,7 +1,7 @@
 {
   "name": "dsh-inspiration-collector",
-  "version": "1.0.0",
-  "description": "A local-first inspiration inbox for DeepSeek Harness: capture by keyboard or voice, find by text or date, keep everything in chronological order.",
+  "version": "1.1.0",
+  "description": "A local-first inspiration inbox for DeepSeek Harness: capture by keyboard or voice, get automatic theme and keywords, find by text or date, and keep a chronological timeline.",
   "license": "MIT",
   "author": "Inspiration Collector contributors",
   "homepage": "https://github.com/cxiaoshi433-star/dsh-inspiration-collector#readme",
@@ -26,6 +26,7 @@
   },
   "files": [
     "index.js",
+    "extraction.js",
     "client.js",
     "cordis.patch.yml",
     "locale/*.json",
@@ -39,6 +40,9 @@
   "scripts": {
     "test": "node scripts/test.mjs",
     "check": "node scripts/check.mjs"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.5"
   },
   "keywords": [
     "dsh",
