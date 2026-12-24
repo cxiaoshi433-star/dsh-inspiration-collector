@@ -2,6 +2,8 @@
 
 一个给 **DeepSeek Harness（DSH）** 用的本地优先灵感收件箱：灵感一来，打开左侧的「灵感收集器」，打字或说一句话，内容就按时间倒序留在本机。不分类，不等 AI，不上传笔记。
 
+GitHub 仓库：<https://github.com/cxiaoshi433-star/dsh-inspiration-collector>
+
 > [English README](README.en.md)
 
 ## 它能做什么
@@ -20,7 +22,8 @@
 ### 从 GitHub 获取源码
 
 ```powershell
-git clone <仓库地址> dsh-inspiration-collector
+git clone https://github.com/cxiaoshi433-star/dsh-inspiration-collector.git
+cd dsh-inspiration-collector
 ```
 
 ### 安装到 DSH
@@ -110,4 +113,4 @@ node scripts/test.mjs
 - 用真实 React 在无头 DOM 中跑过主流程烟测：初始渲染、手动保存、搜索与清除、编辑、二次确认删除、焦点归还、语音不可用时的提示。
 - **未实测**：真实桌面里的鼠标点击/截图（桌面控制授权超时）、真实麦克风授权与 MediaRecorder 采集、macOS/Linux。以上不能算已验收。
 
-GitHub 远端地址会在发布后补齐。
+源码与更新：<https://github.com/cxiaoshi433-star/dsh-inspiration-collector>

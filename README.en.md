@@ -2,6 +2,8 @@
 
 A local-first inspiration inbox for **DeepSeek Harness (DSH)**. When a spark arrives, open Inspiration collector in the left sidebar, type or speak it, and it stays on your computer in reverse-chronological order. No folders, no AI sorting, no note uploads.
 
+GitHub repository: <https://github.com/cxiaoshi433-star/dsh-inspiration-collector>
+
 > [中文 README](README.md)
 
 ## What it does
@@ -20,7 +22,8 @@ A local-first inspiration inbox for **DeepSeek Harness (DSH)**. When a spark arr
 ### Grab the repository
 
 ```powershell
-git clone <repository-url> dsh-inspiration-collector
+git clone https://github.com/cxiaoshi433-star/dsh-inspiration-collector.git
+cd dsh-inspiration-collector
 ```
 
 ### Add it to DSH
@@ -109,4 +112,4 @@ The first version is implemented and has been installed and enabled in the curre
 - A headless-DOM smoke test with real React covered initial render, manual save, search and clearing, edit, confirm-before-delete, focus return, and the voice-unavailable notice.
 - **Not tested:** real mouse clicks/screenshots in the desktop app (the desktop-control approval timed out), real microphone permission and MediaRecorder capture, macOS/Linux. Those are not claimed as accepted.
 
-The GitHub remote URL will be filled in after publication.
+Source and updates: <https://github.com/cxiaoshi433-star/dsh-inspiration-collector>

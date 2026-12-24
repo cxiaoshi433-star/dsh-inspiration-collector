@@ -4,6 +4,14 @@
   "description": "A local-first inspiration inbox for DeepSeek Harness: capture by keyboard or voice, find by text or date, keep everything in chronological order.",
   "license": "MIT",
   "author": "Inspiration Collector contributors",
+  "homepage": "https://github.com/cxiaoshi433-star/dsh-inspiration-collector#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cxiaoshi433-star/dsh-inspiration-collector.git"
+  },
+  "bugs": {
+    "url": "https://github.com/cxiaoshi433-star/dsh-inspiration-collector/issues"
+  },
   "type": "module",
   "engines": {
     "node": ">=20",
