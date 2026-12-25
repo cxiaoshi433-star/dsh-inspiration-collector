@@ -159,9 +159,14 @@
         imageUnavailableShort: '图片不可用',
         imageViewerLabel: '图片预览：{name}',
         attachmentNeedsText: '附件会随笔记文字一起保存，请先写一句再点「记下」。',
+        editAttachmentHint: '新附件会在点「保存修改」时随笔记一起保存，只保存在本机。',
+        editAttachmentsLabel: '给这条笔记添加附件',
+        pastedImagePrefix: '粘贴图片',
         attachmentLocalHint: '图片、视频和音乐只保存在本机，不会上传。',
         attachmentSaving: '正在保存附件…',
         attachmentSaveFailed: '附件没有保存到本机，请再试一次。',
+        attachmentRollbackCleanupFailed: '保存没有成功，原笔记和草稿保留，但本机附件临时文件没清理干净。请点「重试清理」。',
+        attachmentDroppedCleanupFailed: '笔记已保存，但有附件没有加入（可能超出数量上限），对应的本机附件临时文件也没清理干净。请点「重试清理」。',
         attachmentRemoveConfirm: '确认移除',
         attachmentRemoveConfirmName: '确认移除 {name}',
         attachmentRemovePrompt: '移除附件「{name}」？',
@@ -319,9 +324,14 @@
         imageUnavailableShort: 'Image unavailable',
         imageViewerLabel: 'Image preview: {name}',
         attachmentNeedsText: 'Attachments are saved together with the note text. Add a sentence, then save.',
+        editAttachmentHint: 'New attachments are saved with the note when you choose Save changes and stay on this computer.',
+        editAttachmentsLabel: 'Add attachments to this note',
+        pastedImagePrefix: 'Pasted image',
         attachmentLocalHint: 'Images, videos and music stay on this computer and are never uploaded.',
         attachmentSaving: 'Saving attachments…',
         attachmentSaveFailed: 'The attachments were not saved on this computer. Try again.',
+        attachmentRollbackCleanupFailed: 'Saving did not succeed. The original note and your draft were kept, but the local attachment temporary files were not cleaned up. Select Retry cleanup.',
+        attachmentDroppedCleanupFailed: 'The note was saved, but some attachments were not added (possibly over the quota), and their local temporary files were not cleaned up. Select Retry cleanup.',
         attachmentRemoveConfirm: 'Confirm remove',
         attachmentRemoveConfirmName: 'Confirm remove {name}',
         attachmentRemovePrompt: 'Remove attachment "{name}"?',
@@ -627,6 +637,103 @@
         return ids;
       }
 
+      function mediaListEquals(left, right) {
+        const a = Array.isArray(left) ? left : [];
+        const b = Array.isArray(right) ? right : [];
+        if (a.length !== b.length) return false;
+        for (let i = 0; i < a.length; i += 1) {
+          const x = a[i];
+          const y = b[i];
+          if (!x || !y || x.id !== y.id || x.name !== y.name || x.type !== y.type || x.size !== y.size) return false;
+        }
+        return true;
+      }
+
+      function planAttachmentAdd(kind, files, existingCount, pendingCount) {
+        const list = Array.isArray(files) ? files : [];
+        const maxCount = kind === 'video' ? MAX_VIDEOS_PER_NOTE : kind === 'audio' ? MAX_AUDIOS_PER_NOTE : MAX_IMAGES_PER_NOTE;
+        const maxBytes = kind === 'video' ? MAX_VIDEO_BYTES : kind === 'audio' ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES;
+        const valid = list.filter(function (file) {
+          if (!file) return false;
+          const size = Number(file.size);
+          return normalizeMediaType(kind, file.type, file.name) !== '' && Number.isFinite(size) && size > 0 && size <= maxBytes;
+        });
+        const used = Math.max(0, Number(existingCount) || 0) + Math.max(0, Number(pendingCount) || 0);
+        const room = Math.max(0, maxCount - used);
+        const chosen = valid.slice(0, room);
+        return { chosen: chosen, ignored: list.length - chosen.length };
+      }
+
+      function imageExtensionForType(type) {
+        const normalized = String(type || '').toLowerCase();
+        if (normalized === 'image/jpeg') return 'jpg';
+        if (normalized === 'image/png') return 'png';
+        if (normalized === 'image/webp') return 'webp';
+        if (normalized === 'image/gif') return 'gif';
+        if (normalized === 'image/avif') return 'avif';
+        if (normalized === 'image/bmp') return 'bmp';
+        return '';
+      }
+
+      function pasteImageStamp(date) {
+        const d = date instanceof Date ? date : new Date(date === undefined ? Date.now() : date);
+        const pad = function (value) { return String(value).padStart(2, '0'); };
+        return String(d.getFullYear()) + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+      }
+
+      function collectClipboardImages(clipboardData, stamp, prefix) {
+        if (!clipboardData) return [];
+        const entries = [];
+        const items = clipboardData.items ? Array.from(clipboardData.items) : [];
+        for (const item of items) {
+          if (!item || item.kind !== 'file') continue;
+          const type = String(item.type || '').toLowerCase();
+          if (type.indexOf('image/') !== 0) continue;
+          let file = null;
+          try {
+            file = typeof item.getAsFile === 'function' ? item.getAsFile() : null;
+          } catch (_error) {
+            file = null;
+          }
+          if (file) entries.push({ file: file, type: type, originalName: typeof file.name === 'string' ? file.name.trim() : '' });
+        }
+        if (entries.length === 0 && clipboardData.files) {
+          for (const file of Array.from(clipboardData.files)) {
+            if (!file) continue;
+            const type = String(file.type || '').toLowerCase();
+            if (type.indexOf('image/') !== 0) continue;
+            entries.push({ file: file, type: type, originalName: typeof file.name === 'string' ? file.name.trim() : '' });
+          }
+        }
+        const label = typeof prefix === 'string' && prefix.trim() !== '' ? prefix.trim() : 'image';
+        const mark = stamp === undefined || stamp === null ? '' : String(stamp);
+        return entries.map(function (entry, index) {
+          let name = entry.originalName;
+          if (name === '') {
+            const extension = imageExtensionForType(entry.type) || 'png';
+            name = label + (mark === '' ? '' : '-' + mark) + (index > 0 ? '-' + (index + 1) : '') + '.' + extension;
+          }
+          return { file: entry.file, name: name.slice(0, 120), type: entry.type };
+        });
+      }
+
+      function clipboardEntryFile(entry) {
+        const type = normalizeMediaType('image', entry.type, entry.name) || entry.type;
+        const source = entry.file;
+        if (source && source.name === entry.name && String(source.type || '').toLowerCase() === type) return source;
+        if (typeof File === 'function') {
+          try {
+            return new File([source], entry.name, { type: type, lastModified: Date.now() });
+          } catch (_error) {}
+        }
+        return {
+          name: entry.name,
+          type: type,
+          size: Number(source && source.size) || 0,
+          slice: function (start, end, contentType) { return source.slice(start, end, contentType || type); },
+        };
+      }
+
       let imageDatabasePromise = null;
       function openImageDatabase() {
         if (typeof indexedDB === 'undefined') return Promise.reject(new Error('IndexedDB is unavailable'));
@@ -708,6 +815,29 @@
           transaction.onerror = function () { reject(transaction.error || new Error('Could not delete the image')); };
           transaction.onabort = function () { reject(transaction.error || new Error('The image delete was aborted')); };
         });
+      }
+
+      function mergeCleanupIds(previous, failed) {
+        const next = Array.isArray(previous) ? previous.slice() : [];
+        for (const id of Array.isArray(failed) ? failed : []) {
+          if (typeof id === 'string' && id !== '' && next.indexOf(id) === -1) next.push(id);
+        }
+        return next;
+      }
+
+      async function deleteAttachmentBlobs(ids, deleteFn) {
+        const list = [];
+        for (const id of Array.isArray(ids) ? ids : []) {
+          if (typeof id === 'string' && id !== '' && list.indexOf(id) === -1) list.push(id);
+        }
+        if (list.length === 0) return { ok: true, failed: [] };
+        const deleter = typeof deleteFn === 'function' ? deleteFn : imageStoreDelete;
+        try {
+          await deleter(list);
+          return { ok: true, failed: [] };
+        } catch (_error) {
+          return { ok: false, failed: list };
+        }
       }
 
       function normalizePhrase(value, maxLength) {
@@ -940,27 +1070,41 @@
             });
             return commit(snapshotState({ notes: sortNotes(state.notes.concat(note)) }));
           },
-          update: function (id, text, at) {
+          update: function (id, text, at, additions) {
             const value = normalizeText(text);
             if (!value) return { ok: false, error: 'empty' };
             let found = false;
             let changed = false;
             const updatedAt = Math.max(typeof at === 'number' && Number.isFinite(at) ? at : now(), 1);
+            const extra = additions && typeof additions === 'object' ? additions : null;
             const notes = state.notes.map(function (note) {
               if (note.id !== id) return note;
               found = true;
-              if (value === note.text) return note;
+              const textChanged = value !== note.text;
+              const previousImages = Array.isArray(note.images) ? note.images : [];
+              const previousVideos = Array.isArray(note.videos) ? note.videos : [];
+              const previousAudios = Array.isArray(note.audios) ? note.audios : [];
+              const nextImages = extra && Array.isArray(extra.images) ? normalizeImages(previousImages.concat(extra.images)) : previousImages;
+              const nextVideos = extra && Array.isArray(extra.videos) ? normalizeVideos(previousVideos.concat(extra.videos)) : previousVideos;
+              const nextAudios = extra && Array.isArray(extra.audios) ? normalizeAudios(previousAudios.concat(extra.audios)) : previousAudios;
+              const attachmentsChanged = !mediaListEquals(previousImages, nextImages) || !mediaListEquals(previousVideos, nextVideos) || !mediaListEquals(previousAudios, nextAudios);
+              if (!textChanged && !attachmentsChanged) return note;
               changed = true;
               const next = Object.assign({}, note, {
                 text: value,
-                updatedAt: Math.max(updatedAt, note.updatedAt),
+                updatedAt: Math.max(updatedAt, note.updatedAt + 1),
+                images: nextImages,
+                videos: nextVideos,
+                audios: nextAudios,
               });
-              if (note.keywordsManual) {
-                next.keywordsStale = note.theme !== '' || note.keywords.length > 0;
-                next.keywordsError = '';
-                next.keywordsState = 'ready';
-              } else {
-                Object.assign(next, defaultKeywordFields());
+              if (textChanged) {
+                if (note.keywordsManual) {
+                  next.keywordsStale = note.theme !== '' || note.keywords.length > 0;
+                  next.keywordsError = '';
+                  next.keywordsState = 'ready';
+                } else {
+                  Object.assign(next, defaultKeywordFields());
+                }
               }
               return next;
             });
@@ -1458,6 +1602,8 @@
         '.ic-edit{display:flex;flex-direction:column;gap:9px;margin-top:10px}',
         '.ic-edit textarea{display:block;width:100%;min-height:96px;box-sizing:border-box;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:15px;line-height:1.65;resize:vertical}',
         '.ic-edit-footer{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:12px}',
+        '.ic-edit-attachments{display:flex;align-items:center;flex-wrap:wrap;gap:8px}',
+        '.ic-edit-attachments .ic-btn{min-height:32px}',
         '.ic-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:240px;padding:30px 20px;border:1px dashed var(--dsw-alias-border-l1);border-radius:16px;text-align:center}',
         '.ic-empty-mark{display:grid;place-items:center;width:48px;height:48px;margin-bottom:2px;border-radius:14px;color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-bg-layer-1)}',
         '.ic-empty-title{margin:0;font-size:15px;font-weight:600;color:var(--dsw-alias-label-primary)}',
@@ -1929,7 +2075,11 @@
           const [pendingImages, setPendingImages] = useState([]);
           const [pendingVideos, setPendingVideos] = useState([]);
           const [pendingAudios, setPendingAudios] = useState([]);
+          const [pendingEditImages, setPendingEditImages] = useState([]);
+          const [pendingEditVideos, setPendingEditVideos] = useState([]);
+          const [pendingEditAudios, setPendingEditAudios] = useState([]);
           const [savingDraft, setSavingDraft] = useState(false);
+          const [savingEdit, setSavingEdit] = useState(false);
           const [previewImage, setPreviewImage] = useState(null);
           const [removingMedia, setRemovingMedia] = useState(null);
           const [cleanupIds, setCleanupIds] = useState([]);
@@ -1938,6 +2088,9 @@
           const imageInputRef = useRef(null);
           const videoInputRef = useRef(null);
           const audioInputRef = useRef(null);
+          const editImageInputRef = useRef(null);
+          const editVideoInputRef = useRef(null);
+          const editAudioInputRef = useRef(null);
           const editBoxRef = useRef(null);
           const themeInputRef = useRef(null);
           const confirmDeleteRef = useRef(null);
@@ -1951,12 +2104,19 @@
           const finishRef = useRef(null);
           const failRef = useRef(null);
           const savingDraftRef = useRef(false);
+          const savingEditRef = useRef(false);
           const pendingImagesRef = useRef(pendingImages);
           pendingImagesRef.current = pendingImages;
           const pendingVideosRef = useRef(pendingVideos);
           pendingVideosRef.current = pendingVideos;
           const pendingAudiosRef = useRef(pendingAudios);
           pendingAudiosRef.current = pendingAudios;
+          const pendingEditImagesRef = useRef(pendingEditImages);
+          pendingEditImagesRef.current = pendingEditImages;
+          const pendingEditVideosRef = useRef(pendingEditVideos);
+          pendingEditVideosRef.current = pendingEditVideos;
+          const pendingEditAudiosRef = useRef(pendingEditAudios);
+          pendingEditAudiosRef.current = pendingEditAudios;
           const t = typeof props.t === 'function'
             ? props.t
             : (key, vars) => formatMessage((zh[key] || en[key] || key), vars);
@@ -1965,9 +2125,25 @@
             setBanner({ text: text, tone: tone || 'info', seq: Math.random() });
           }, []);
 
+          const deleteStoredAttachments = useCallback(async function (ids) {
+            const outcome = await deleteAttachmentBlobs(ids);
+            if (!outcome.ok && outcome.failed.length > 0 && mountedRef.current) {
+              setCleanupIds(function (previous) { return mergeCleanupIds(previous, outcome.failed); });
+            }
+            return outcome.ok;
+          }, []);
+
+          const clearAttachmentCleanupIds = useCallback(function (ids) {
+            if (!Array.isArray(ids) || ids.length === 0) return;
+            setCleanupIds(function (previous) {
+              const next = previous.filter(function (id) { return ids.indexOf(id) === -1; });
+              return next.length === previous.length ? previous : next;
+            });
+          }, []);
+
           useEffect(function () {
             return function () {
-              for (const list of [pendingImagesRef.current, pendingVideosRef.current, pendingAudiosRef.current]) {
+              for (const list of [pendingImagesRef.current, pendingVideosRef.current, pendingAudiosRef.current, pendingEditImagesRef.current, pendingEditVideosRef.current, pendingEditAudiosRef.current]) {
                 for (const item of list) {
                   try { URL.revokeObjectURL(item.url); } catch (_error) {}
                 }
@@ -2059,49 +2235,65 @@
             return true;
           }, [t]);
 
-          function pendingListFor(kind) {
+          function pendingListFor(scope, kind) {
+            if (scope === 'edit') return kind === 'video' ? pendingEditVideos : kind === 'audio' ? pendingEditAudios : pendingEditImages;
             return kind === 'video' ? pendingVideos : kind === 'audio' ? pendingAudios : pendingImages;
           }
 
-          function setPendingListFor(kind, updater) {
+          function setPendingListFor(scope, kind, updater) {
+            if (scope === 'edit') {
+              if (kind === 'video') setPendingEditVideos(updater);
+              else if (kind === 'audio') setPendingEditAudios(updater);
+              else setPendingEditImages(updater);
+              return;
+            }
             if (kind === 'video') setPendingVideos(updater);
             else if (kind === 'audio') setPendingAudios(updater);
             else setPendingImages(updater);
           }
 
-          function addAttachmentFiles(kind, files) {
-            if (savingDraftRef.current || !Array.isArray(files) || files.length === 0) return;
-            const maxCount = kind === 'video' ? MAX_VIDEOS_PER_NOTE : kind === 'audio' ? MAX_AUDIOS_PER_NOTE : MAX_IMAGES_PER_NOTE;
-            const maxBytes = kind === 'video' ? MAX_VIDEO_BYTES : kind === 'audio' ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES;
+          function isScopeSaving(scope) {
+            return scope === 'edit' ? savingEditRef.current : savingDraftRef.current;
+          }
+
+          function savedAttachmentCount(scope, kind) {
+            if (scope !== 'edit' || editingId === null) return 0;
+            const note = notes.find(function (item) { return item.id === editingId; });
+            if (!note) return 0;
+            const list = kind === 'video' ? note.videos : kind === 'audio' ? note.audios : note.images;
+            return Array.isArray(list) ? list.length : 0;
+          }
+
+          function addAttachmentFiles(scope, kind, files) {
+            if (isScopeSaving(scope) || !Array.isArray(files) || files.length === 0) return { chosen: [], ignored: 0 };
             const ignoredKey = kind === 'video' ? 'videoSomeIgnored' : kind === 'audio' ? 'audioSomeIgnored' : 'imageSomeIgnored';
             const fallbackName = kind === 'video' ? 'video' : kind === 'audio' ? 'audio' : 'image';
-            const current = pendingListFor(kind);
-            const valid = files.filter(function (file) {
-              return normalizeMediaType(kind, file.type, file.name) !== '' && Number(file.size) > 0 && Number(file.size) <= maxBytes;
-            });
-            const room = Math.max(0, maxCount - current.length);
-            const chosen = valid.slice(0, room);
-            const ignored = files.length - chosen.length;
+            const current = pendingListFor(scope, kind);
+            const existing = savedAttachmentCount(scope, kind);
+            const planned = planAttachmentAdd(kind, files, existing, current.length);
+            const chosen = planned.chosen;
+            const ignored = planned.ignored;
             if (chosen.length === 0) {
               if (ignored > 0) flash(t(ignoredKey, { count: ignored }), 'warning');
-              return;
+              return { chosen: [], ignored: ignored };
             }
             const now = Date.now();
             const items = chosen.map(function (file) {
               const type = normalizeMediaType(kind, file.type, file.name);
-              const blob = String(file.type || '').toLowerCase() === type ? file : file.slice(0, file.size, type);
+              const blob = file.slice(0, file.size, type);
               return {
                 id: newMediaId(kind, now), name: (file.name || fallbackName).slice(0, 120), type: type,
                 size: file.size, blob: blob, url: URL.createObjectURL(blob),
               };
             });
-            setPendingListFor(kind, function (previous) { return previous.concat(items); });
+            setPendingListFor(scope, kind, function (previous) { return previous.concat(items); });
             if (ignored > 0) flash(t(ignoredKey, { count: ignored }), 'warning');
+            return { chosen: items, ignored: ignored };
           }
 
-          function addImageFiles(files) { addAttachmentFiles('image', files); }
-          function addVideoFiles(files) { addAttachmentFiles('video', files); }
-          function addAudioFiles(files) { addAttachmentFiles('audio', files); }
+          function addImageFiles(files) { return addAttachmentFiles('main', 'image', files); }
+          function addVideoFiles(files) { return addAttachmentFiles('main', 'video', files); }
+          function addAudioFiles(files) { return addAttachmentFiles('main', 'audio', files); }
 
           function handleImagePick(event) {
             const input = event.target;
@@ -2124,17 +2316,48 @@
             addAudioFiles(files);
           }
 
-          function removePendingAttachment(kind, id) {
-            if (savingDraftRef.current) return;
-            const target = pendingListFor(kind).find(function (item) { return item.id === id; });
-            if (!target) return;
-            try { URL.revokeObjectURL(target.url); } catch (_error) {}
-            setPendingListFor(kind, function (previous) { return previous.filter(function (item) { return item.id !== id; }); });
+          function handleEditImagePick(event) {
+            const input = event.target;
+            const files = Array.from(input.files || []);
+            input.value = '';
+            addAttachmentFiles('edit', 'image', files);
           }
 
-          function removePendingImage(id) { removePendingAttachment('image', id); }
-          function removePendingVideo(id) { removePendingAttachment('video', id); }
-          function removePendingAudio(id) { removePendingAttachment('audio', id); }
+          function handleEditVideoPick(event) {
+            const input = event.target;
+            const files = Array.from(input.files || []);
+            input.value = '';
+            addAttachmentFiles('edit', 'video', files);
+          }
+
+          function handleEditAudioPick(event) {
+            const input = event.target;
+            const files = Array.from(input.files || []);
+            input.value = '';
+            addAttachmentFiles('edit', 'audio', files);
+          }
+
+          function handlePasteImages(scope, event) {
+            if (!event || !event.clipboardData || isScopeSaving(scope)) return false;
+            const entries = collectClipboardImages(event.clipboardData, pasteImageStamp(new Date()), t('pastedImagePrefix'));
+            if (entries.length === 0) return false;
+            const files = entries.map(clipboardEntryFile);
+            const result = addAttachmentFiles(scope, 'image', files);
+            if (result.chosen.length > 0) event.preventDefault();
+            return result.chosen.length > 0;
+          }
+
+          function removePendingAttachment(scope, kind, id) {
+            if (isScopeSaving(scope)) return;
+            const target = pendingListFor(scope, kind).find(function (item) { return item.id === id; });
+            if (!target) return;
+            try { URL.revokeObjectURL(target.url); } catch (_error) {}
+            setPendingListFor(scope, kind, function (previous) { return previous.filter(function (item) { return item.id !== id; }); });
+          }
+
+          function removePendingImage(id) { removePendingAttachment('main', 'image', id); }
+          function removePendingVideo(id) { removePendingAttachment('main', 'video', id); }
+          function removePendingAudio(id) { removePendingAttachment('main', 'audio', id); }
 
           function openImagePicker() {
             if (!savingDraftRef.current && imageInputRef.current) imageInputRef.current.click();
@@ -2148,6 +2371,18 @@
             if (!savingDraftRef.current && audioInputRef.current) audioInputRef.current.click();
           }
 
+          function openEditImagePicker() {
+            if (!savingEditRef.current && editImageInputRef.current) editImageInputRef.current.click();
+          }
+
+          function openEditVideoPicker() {
+            if (!savingEditRef.current && editVideoInputRef.current) editVideoInputRef.current.click();
+          }
+
+          function openEditAudioPicker() {
+            if (!savingEditRef.current && editAudioInputRef.current) editAudioInputRef.current.click();
+          }
+
           function releasePendingUrls(items) {
             for (const item of items) {
               try { URL.revokeObjectURL(item.url); } catch (_error) {}
@@ -2156,6 +2391,15 @@
 
           function releasePendingImages(images) {
             releasePendingUrls(images);
+          }
+
+          function discardEditPending() {
+            releasePendingUrls(pendingEditImagesRef.current);
+            releasePendingUrls(pendingEditVideosRef.current);
+            releasePendingUrls(pendingEditAudiosRef.current);
+            setPendingEditImages([]);
+            setPendingEditVideos([]);
+            setPendingEditAudios([]);
           }
 
           const saveDraft = useCallback(async function () {
@@ -2188,19 +2432,19 @@
                   storedIds.push(item.id);
                 }
               } catch (_error) {
-                for (const id of storedIds) {
-                  try { await imageStoreDelete([id]); } catch (_ignored) {}
-                }
-                flash(t('attachmentSaveFailed'), 'error');
+                const cleaned = await deleteStoredAttachments(storedIds);
+                if (mountedRef.current) flash(t(cleaned ? 'attachmentSaveFailed' : 'attachmentRollbackCleanupFailed'), 'error');
                 return;
               }
               const result = store.add(draft, undefined, metadata, videoMetadata, audioMetadata);
               if (flashStorageError(result)) {
                 if (storedIds.length > 0) {
-                  try { await imageStoreDelete(storedIds); } catch (_ignored) {}
+                  const cleaned = await deleteStoredAttachments(storedIds);
+                  if (!cleaned && mountedRef.current) flash(t('attachmentRollbackCleanupFailed'), 'error');
                 }
                 return;
               }
+              clearAttachmentCleanupIds(attachments.map(function (item) { return item.id; }));
               releasePendingUrls(attachments);
               setPendingImages([]);
               setPendingVideos([]);
@@ -2213,7 +2457,7 @@
               savingDraftRef.current = false;
               setSavingDraft(false);
             }
-          }, [draft, flash, flashStorageError, pendingAudios, pendingImages, pendingVideos, phase, store, t]);
+          }, [clearAttachmentCleanupIds, deleteStoredAttachments, draft, flash, flashStorageError, pendingAudios, pendingImages, pendingVideos, phase, store, t]);
 
           const finishRecording = useCallback(async function (hitLimit) {
             const active = activeRef.current;
@@ -2521,6 +2765,8 @@
           }
 
           function startKeywordEdit(note) {
+            if (savingEditRef.current) return;
+            if (editingId !== null) discardEditPending();
             setEditingId(null);
             setEditText('');
             setDeletingId(null);
@@ -2592,6 +2838,8 @@
           }
 
           function startEdit(note) {
+            if (savingEditRef.current) return;
+            discardEditPending();
             setKeywordEditId(null);
             setKeywordEditError('');
             setDeletingId(null);
@@ -2600,25 +2848,102 @@
           }
 
           function cancelEdit() {
+            if (savingEditRef.current) return;
             const id = editingId;
+            discardEditPending();
             setEditingId(null);
             setEditText('');
             if (id !== null) window.setTimeout(function () { focusNoteAction(id); }, 0);
           }
 
-          function saveEdit(id) {
+          async function saveEdit(id) {
+            if (savingEditRef.current) return;
             if (normalizeText(editText) === '') return;
-            const result = store.update(id, editText);
-            if (!flashStorageError(result)) {
+            const images = pendingEditImages.slice();
+            const videos = pendingEditVideos.slice();
+            const audios = pendingEditAudios.slice();
+            const imageMetadata = images.map(function (image) {
+              return { id: image.id, name: image.name, type: image.type, size: image.size };
+            });
+            const videoMetadata = videos.map(function (video) {
+              return { id: video.id, name: video.name, type: video.type, size: video.size };
+            });
+            const audioMetadata = audios.map(function (audio) {
+              return { id: audio.id, name: audio.name, type: audio.type, size: audio.size };
+            });
+            const attachments = images.concat(videos, audios);
+            savingEditRef.current = true;
+            setSavingEdit(true);
+            const storedIds = [];
+            try {
+              try {
+                for (const item of attachments) {
+                  await imageStorePut(item.id, {
+                    id: item.id, name: item.name, type: item.type, size: item.size,
+                    blob: item.blob, createdAt: Date.now(),
+                  });
+                  storedIds.push(item.id);
+                }
+              } catch (_error) {
+                const cleaned = await deleteStoredAttachments(storedIds);
+                if (mountedRef.current) flash(t(cleaned ? 'attachmentSaveFailed' : 'attachmentRollbackCleanupFailed'), 'error');
+                return;
+              }
+              let result;
+              try {
+                result = store.update(id, editText, undefined, {
+                  images: imageMetadata,
+                  videos: videoMetadata,
+                  audios: audioMetadata,
+                });
+              } catch (_error) {
+                result = { ok: false, error: 'write' };
+              }
+              if (!result || !result.ok) {
+                const cleaned = await deleteStoredAttachments(storedIds);
+                if (mountedRef.current) {
+                  if (!cleaned) flash(t('attachmentRollbackCleanupFailed'), 'error');
+                  else if (result && (result.error === 'read' || result.error === 'write')) flashStorageError(result);
+                  else flash(t('attachmentSaveFailed'), 'error');
+                }
+                return;
+              }
+              let droppedCleanupFailed = false;
+              let keptAttachmentIds = [];
+              if (attachments.length > 0) {
+                const savedNote = store.getSnapshot().state.notes.find(function (item) { return item.id === id; });
+                const savedIds = savedNote ? collectAttachmentIds(savedNote) : [];
+                const attachmentIds = attachments.map(function (item) { return item.id; });
+                keptAttachmentIds = attachmentIds.filter(function (itemId) { return savedIds.indexOf(itemId) !== -1; });
+                const droppedIds = attachmentIds.filter(function (itemId) { return savedIds.indexOf(itemId) === -1; });
+                if (droppedIds.length > 0) {
+                  droppedCleanupFailed = !(await deleteStoredAttachments(droppedIds));
+                }
+              }
+              if (!mountedRef.current) return;
+              if (result.unchanged && attachments.length > 0) {
+                flash(t(droppedCleanupFailed ? 'attachmentRollbackCleanupFailed' : 'attachmentSaveFailed'), 'error');
+                return;
+              }
+              if (keptAttachmentIds.length > 0) clearAttachmentCleanupIds(keptAttachmentIds);
+              releasePendingUrls(attachments);
+              setPendingEditImages([]);
+              setPendingEditVideos([]);
+              setPendingEditAudios([]);
               setEditingId(null);
               setEditText('');
-              flash(t('updated'), 'success');
+              if (!result.unchanged) flash(t(droppedCleanupFailed ? 'attachmentDroppedCleanupFailed' : 'updated'), droppedCleanupFailed ? 'error' : 'success');
               window.setTimeout(function () { focusNoteAction(id); }, 0);
+            } finally {
+              savingEditRef.current = false;
+              if (mountedRef.current) setSavingEdit(false);
             }
           }
 
           function requestDelete(id) {
+            if (savingEditRef.current) return;
             if (editingId !== null) {
+              discardEditPending();
               setEditingId(null);
               setEditText('');
             }
@@ -2722,6 +3047,7 @@
               if (removingMedia && removingMedia.noteId === id) setRemovingMedia(null);
               setDeletingId(null);
               if (editingId === id) {
+                discardEditPending();
                 setEditingId(null);
                 setEditText('');
               }
@@ -2795,14 +3121,15 @@
           function handleDraftKeyDown(event) {
             if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
               event.preventDefault();
-              saveDraft();
+              if (!savingDraftRef.current) saveDraft();
             }
           }
 
           function handleEditKeyDown(event, id) {
+            if (savingEditRef.current) return;
             if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
               event.preventDefault();
-              saveEdit(id);
+              void saveEdit(id);
             } else if (event.key === 'Escape') {
               event.preventDefault();
               cancelEdit();
@@ -2901,54 +3228,108 @@
             ref: audioInputRef, className: 'ic-file', type: 'file', accept: AUDIO_ACCEPT,
             multiple: true, onChange: handleAudioPick, tabIndex: -1, 'aria-hidden': true,
           });
+          const editImageInput = h('input', {
+            ref: editImageInputRef, className: 'ic-file', type: 'file', accept: IMAGE_TYPES.join(','),
+            multiple: true, onChange: handleEditImagePick, tabIndex: -1, 'aria-hidden': true,
+          });
+          const editVideoInput = h('input', {
+            ref: editVideoInputRef, className: 'ic-file', type: 'file', accept: VIDEO_ACCEPT,
+            multiple: true, onChange: handleEditVideoPick, tabIndex: -1, 'aria-hidden': true,
+          });
+          const editAudioInput = h('input', {
+            ref: editAudioInputRef, className: 'ic-file', type: 'file', accept: AUDIO_ACCEPT,
+            multiple: true, onChange: handleEditAudioPick, tabIndex: -1, 'aria-hidden': true,
+          });
 
-          function renderPendingAttachments() {
-            const hasPending = pendingImages.length > 0 || pendingVideos.length > 0 || pendingAudios.length > 0;
+          function renderPendingAttachments(scope) {
+            const images = scope === 'edit' ? pendingEditImages : pendingImages;
+            const videos = scope === 'edit' ? pendingEditVideos : pendingVideos;
+            const audios = scope === 'edit' ? pendingEditAudios : pendingAudios;
+            const isSaving = isScopeSaving(scope);
+            const hasPending = images.length > 0 || videos.length > 0 || audios.length > 0;
             if (!hasPending) return null;
+            const hintKey = scope === 'edit' ? 'editAttachmentHint' : (normalizeText(draft) === '' ? 'attachmentNeedsText' : 'attachmentLocalHint');
             const sections = [
-              h('div', { key: 'attachments-hint', className: 'ic-composer-hint-note' },
-                t(normalizeText(draft) === '' ? 'attachmentNeedsText' : 'attachmentLocalHint')),
+              h('div', { key: 'attachments-hint', className: 'ic-composer-hint-note' }, t(hintKey)),
             ];
-            if (pendingImages.length > 0) {
+            if (images.length > 0) {
               sections.push(h('div', { key: 'images', className: 'ic-pending-images', role: 'group', 'aria-label': t('imagePendingLabel') },
-                pendingImages.map(function (image) {
+                images.map(function (image) {
                   return h('div', { key: image.id, className: 'ic-pending-image' },
                     h('img', { src: image.url, alt: image.name || t('imageAlt') }),
                     h('button', {
-                      type: 'button', className: 'ic-pending-remove', disabled: savingDraft,
+                      type: 'button', className: 'ic-pending-remove', disabled: isSaving,
                       'aria-label': t('imageRemove', { name: image.name }), title: t('imageRemove', { name: image.name }),
-                      onClick: function () { removePendingImage(image.id); },
+                      onClick: function () { removePendingAttachment(scope, 'image', image.id); },
                     }, '×'));
                 })));
             }
-            if (pendingVideos.length > 0) {
+            if (videos.length > 0) {
               sections.push(h('div', { key: 'videos', className: 'ic-pending-media-list', role: 'group', 'aria-label': t('videoPendingLabel') },
-                pendingVideos.map(function (video) {
+                videos.map(function (video) {
                   return h('div', { key: video.id, className: 'ic-pending-video-card' },
                     h('div', { className: 'ic-pending-video-frame' },
                       h('video', { src: video.url, muted: true, playsInline: true, preload: 'metadata', 'aria-hidden': true })),
                     h('span', { className: 'ic-pending-video-name', title: video.name }, video.name),
                     h('button', {
-                      type: 'button', className: 'ic-pending-remove', disabled: savingDraft,
+                      type: 'button', className: 'ic-pending-remove', disabled: isSaving,
                       'aria-label': t('videoRemove', { name: video.name }), title: t('videoRemove', { name: video.name }),
-                      onClick: function () { removePendingVideo(video.id); },
+                      onClick: function () { removePendingAttachment(scope, 'video', video.id); },
                     }, '×'));
                 })));
             }
-            if (pendingAudios.length > 0) {
+            if (audios.length > 0) {
               sections.push(h('div', { key: 'audios', className: 'ic-pending-media-list', role: 'group', 'aria-label': t('audioPendingLabel') },
-                pendingAudios.map(function (audio) {
+                audios.map(function (audio) {
                   return h('div', { key: audio.id, className: 'ic-pending-audio-card' },
                     h(MusicIcon, { size: 16 }),
                     h('span', { className: 'ic-pending-clip-name', title: audio.name }, audio.name),
                     h('button', {
-                      type: 'button', className: 'ic-pending-remove', disabled: savingDraft,
+                      type: 'button', className: 'ic-pending-remove', disabled: isSaving,
                       'aria-label': t('audioRemove', { name: audio.name }), title: t('audioRemove', { name: audio.name }),
-                      onClick: function () { removePendingAudio(audio.id); },
+                      onClick: function () { removePendingAttachment(scope, 'audio', audio.id); },
                     }, '×'));
                 })));
             }
             return sections;
+          }
+
+          function renderEditBox(note) {
+            const imageCount = (Array.isArray(note.images) ? note.images.length : 0) + pendingEditImages.length;
+            const videoCount = (Array.isArray(note.videos) ? note.videos.length : 0) + pendingEditVideos.length;
+            const audioCount = (Array.isArray(note.audios) ? note.audios.length : 0) + pendingEditAudios.length;
+            return h('div', { className: 'ic-edit' },
+              h('textarea', {
+                ref: editBoxRef, value: editText, 'aria-label': t('edit'), readOnly: savingEdit,
+                onChange: function (event) { if (!savingEditRef.current) setEditText(event.target.value); },
+                onKeyDown: function (event) { handleEditKeyDown(event, note.id); },
+                onPaste: function (event) { handlePasteImages('edit', event); },
+              }),
+              renderPendingAttachments('edit'),
+              h('div', { className: 'ic-edit-attachments', role: 'group', 'aria-label': t('editAttachmentsLabel') },
+                h('button', {
+                  type: 'button', className: 'ic-btn ic-btn-small', onClick: openEditImagePicker,
+                  disabled: savingEdit || imageCount >= MAX_IMAGES_PER_NOTE,
+                  title: t('addImagesTitle'), 'aria-label': t('addImages'),
+                }, h(ImageIcon), h('span', null, t('addImages'))),
+                h('button', {
+                  type: 'button', className: 'ic-btn ic-btn-small', onClick: openEditVideoPicker,
+                  disabled: savingEdit || videoCount >= MAX_VIDEOS_PER_NOTE,
+                  title: t('addVideosTitle'), 'aria-label': t('addVideos'),
+                }, h(VideoIcon), h('span', null, t('addVideos'))),
+                h('button', {
+                  type: 'button', className: 'ic-btn ic-btn-small', onClick: openEditAudioPicker,
+                  disabled: savingEdit || audioCount >= MAX_AUDIOS_PER_NOTE,
+                  title: t('addAudiosTitle'), 'aria-label': t('addAudios'),
+                }, h(MusicIcon), h('span', null, t('addAudios')))),
+              editImageInput, editVideoInput, editAudioInput,
+              h('div', { className: 'ic-edit-footer' },
+                h('button', { type: 'button', className: 'ic-link', disabled: savingEdit, onClick: cancelEdit }, t('cancelEdit')),
+                h('button', {
+                  type: 'button', className: 'ic-btn ic-btn-small ic-btn-primary',
+                  disabled: savingEdit || normalizeText(editText) === '',
+                  onClick: function () { void saveEdit(note.id); },
+                }, savingEdit ? t('attachmentSaving') : t('saveEdit'))));
           }
 
           function renderKeywordEditor(note) {
@@ -3072,11 +3453,7 @@
                              h('button', { key: 'cancel', type: 'button', className: 'ic-link', onClick: function () { cancelDelete(note.id); } }, t('cancelEdit'))]
                           : h('button', { type: 'button', className: 'ic-link ic-danger', onClick: function () { requestDelete(note.id); }, 'aria-label': t('delete') + ' ' + formatTimestamp(note.createdAt) }, t('delete'))))),
                   isEditing
-                    ? h('div', { className: 'ic-edit' },
-                        h('textarea', { ref: editBoxRef, value: editText, 'aria-label': t('edit'), onChange: function (event) { setEditText(event.target.value); }, onKeyDown: function (event) { handleEditKeyDown(event, note.id); } }),
-                        h('div', { className: 'ic-edit-footer' },
-                          h('button', { type: 'button', className: 'ic-link', onClick: cancelEdit }, t('cancelEdit')),
-                          h('button', { type: 'button', className: 'ic-btn ic-btn-small ic-btn-primary', disabled: normalizeText(editText) === '', onClick: function () { saveEdit(note.id); } }, t('saveEdit'))))
+                    ? renderEditBox(note)
                     : h('p', { className: 'ic-note-text' }, note.text),
                   note.images && note.images.length > 0
                     ? h('div', { className: 'ic-note-images', role: 'group', 'aria-label': t('imageAlt') },
@@ -3135,11 +3512,12 @@
               h('section', { className: 'ic-composer', 'aria-label': t('title') },
                 h('textarea', {
                   ref: draftRef, value: draft, rows: 4,
-                  placeholder: t('placeholder'), 'aria-label': t('placeholder'),
-                  onChange: function (event) { setDraft(event.target.value); },
+                  placeholder: t('placeholder'), 'aria-label': t('placeholder'), readOnly: savingDraft,
+                  onChange: function (event) { if (!savingDraftRef.current) setDraft(event.target.value); },
                   onKeyDown: handleDraftKeyDown,
+                  onPaste: function (event) { handlePasteImages('main', event); },
                 }),
-                renderPendingAttachments(),
+                renderPendingAttachments('main'),
                 renderVoicePanel(),
                 h('div', { className: 'ic-composer-footer' },
                   h('span', { className: 'ic-hint-stack' },
@@ -3230,6 +3608,13 @@
           normalizeAudios: normalizeAudios,
           normalizeMediaType: normalizeMediaType,
           collectAttachmentIds: collectAttachmentIds,
+          planAttachmentAdd: planAttachmentAdd,
+          collectClipboardImages: collectClipboardImages,
+          clipboardEntryFile: clipboardEntryFile,
+          imageExtensionForType: imageExtensionForType,
+          pasteImageStamp: pasteImageStamp,
+          mergeCleanupIds: mergeCleanupIds,
+          deleteAttachmentBlobs: deleteAttachmentBlobs,
           imageTypeSupported: imageTypeSupported,
           videoTypeSupported: videoTypeSupported,
           audioTypeSupported: audioTypeSupported,

@@ -764,4 +764,240 @@ for (const field of ['images', 'videos', 'audios']) {
   assert.equal(field in removedExport.notes[0], false, 'text backup still omits ' + field + ' after removal');
 }
 
+// Clipboard image parsing, default names and attachment planning (paste-to-attach).
+assert.equal(T.pasteImageStamp(new Date(2026, 11, 25, 19, 14, 50)), '20261225-191450');
+assert.equal(T.imageExtensionForType('image/jpeg'), 'jpg');
+assert.equal(T.imageExtensionForType('image/png'), 'png');
+assert.equal(T.imageExtensionForType('image/webp'), 'webp');
+assert.equal(T.imageExtensionForType('image/heic'), '');
+const fakeSlice = () => ({ size: 10 });
+const clipboardFile = (name, type, size) => ({ name, type, size, slice: fakeSlice });
+const clipboardItems = {
+  items: [
+    { kind: 'string', type: 'text/plain', getAsFile: () => null },
+    { kind: 'file', type: 'image/png', getAsFile: () => clipboardFile('', 'image/png', 120) },
+    { kind: 'file', type: 'image/jpeg', getAsFile: () => clipboardFile('photo.jpg', 'image/jpeg', 340) },
+    { kind: 'file', type: 'application/pdf', getAsFile: () => clipboardFile('doc.pdf', 'application/pdf', 90) },
+  ],
+  files: [clipboardFile('fallback.png', 'image/png', 50)],
+};
+const clipboardImages = T.collectClipboardImages(clipboardItems, '20261225-191450', '粘贴图片');
+assert.equal(clipboardImages.length, 2, 'items images are collected and non-image items ignored');
+assert.equal(clipboardImages[0].name, '粘贴图片-20261225-191450.png', 'unnamed clipboard image gets a friendly timestamped name');
+assert.equal(clipboardImages[0].type, 'image/png');
+assert.equal(clipboardImages[1].name, 'photo.jpg', 'original clipboard file name is preserved');
+assert.equal(clipboardImages[1].type, 'image/jpeg');
+const clipboardFallback = T.collectClipboardImages({
+  items: null,
+  files: [
+    clipboardFile('', 'image/webp', 80),
+    clipboardFile('notes.txt', 'text/plain', 20),
+    clipboardFile('', 'image/heic', 30),
+  ],
+}, '20261225-191451', 'Pasted image');
+assert.equal(clipboardFallback.length, 2, 'clipboardData.files is used as fallback and only image entries are kept');
+assert.equal(clipboardFallback[0].name, 'Pasted image-20261225-191451.webp');
+assert.equal(clipboardFallback[1].type, 'image/heic', 'unsupported image MIME still reaches validation so it can be warned about');
+assert.deepEqual(Array.from(T.collectClipboardImages(null, 'x', 'y')), []);
+assert.deepEqual(Array.from(T.collectClipboardImages({ items: [{ kind: 'file', type: 'image/png', getAsFile: () => null }], files: null }, 'x', 'y')), []);
+const unnamedPair = T.collectClipboardImages({
+  items: [
+    { kind: 'file', type: 'image/png', getAsFile: () => clipboardFile('', 'image/png', 10) },
+    { kind: 'file', type: 'image/gif', getAsFile: () => clipboardFile('', 'image/gif', 10) },
+  ],
+}, 'stamp', '粘贴图片');
+assert.equal(unnamedPair[0].name, '粘贴图片-stamp.png');
+assert.equal(unnamedPair[1].name, '粘贴图片-stamp-2.gif');
+
+// The vm has no File constructor, so clipboardEntryFile exercises its plain fallback wrapper.
+const pastedWrapper = T.clipboardEntryFile(clipboardImages[0]);
+assert.equal(pastedWrapper.name, '粘贴图片-20261225-191450.png');
+assert.equal(pastedWrapper.type, 'image/png');
+assert.equal(pastedWrapper.size, 120);
+const pastedKept = T.clipboardEntryFile({ file: clipboardFile('same.png', 'image/png', 10), name: 'same.png', type: 'image/png' });
+assert.equal(typeof pastedKept.slice, 'function');
+
+// planAttachmentAdd enforces per-note quotas, MIME allow-list and size caps for both main and edit scopes.
+const fivePngs = Array.from({ length: 5 }, (_, i) => ({ name: 'p' + i + '.png', type: 'image/png', size: 100 + i }));
+let addPlan = T.planAttachmentAdd('image', fivePngs, 0, 0);
+assert.deepEqual(Array.from(addPlan.chosen, (file) => file.name), ['p0.png', 'p1.png', 'p2.png', 'p3.png']);
+assert.equal(addPlan.ignored, 1, 'fifth image exceeds the 4-image note quota');
+addPlan = T.planAttachmentAdd('image', fivePngs, 2, 1);
+assert.deepEqual(Array.from(addPlan.chosen, (file) => file.name), ['p0.png'], 'saved plus pending images count toward the edit quota');
+assert.equal(addPlan.ignored, 4);
+addPlan = T.planAttachmentAdd('image', [
+  { name: 'ok.png', type: 'image/png', size: 200 },
+  { name: 'huge.png', type: 'image/png', size: T.MAX_IMAGE_BYTES + 1 },
+  { name: 'bad.heic', type: 'image/heic', size: 200 },
+  { name: 'fake.png', type: 'text/plain', size: 200 },
+  { name: 'zero.png', type: 'image/png', size: 0 },
+], 0, 0);
+assert.deepEqual(Array.from(addPlan.chosen, (file) => file.name), ['ok.png']);
+assert.equal(addPlan.ignored, 4);
+assert.equal(T.planAttachmentAdd('image', fivePngs, 4, 0).chosen.length, 0);
+addPlan = T.planAttachmentAdd('video', [{ name: 'a.mp4', type: 'video/mp4', size: 10 }, { name: 'b.webm', type: 'video/webm', size: 10 }, { name: 'c.mp4', type: 'video/quicktime', size: 10 }], 1, 1);
+assert.deepEqual(Array.from(addPlan.chosen, (file) => file.name), [], 'one saved plus one pending video already fills the quota of two');
+assert.equal(addPlan.ignored, 3);
+addPlan = T.planAttachmentAdd('audio', [{ name: 'a.mp3', type: 'audio/mpeg', size: 10 }, { name: 'b.mp3', type: 'audio/mpeg', size: 10 }], 1, 0);
+assert.deepEqual(Array.from(addPlan.chosen, (file) => file.name), ['a.mp3']);
+assert.equal(addPlan.ignored, 1);
+
+// Editing an existing note can append images, videos and audio while keeping saved attachments and keyword rules.
+let editClock = 2600000000000;
+const editStorage = makeStorage();
+const editStore = T.createStore(editStorage, () => editClock);
+const findNote = (storeInstance, id) => storeInstance.getSnapshot().state.notes.find((note) => note.id === id);
+assert.equal(editStore.add('原始笔记', undefined, [
+  { id: 'old-img', name: 'old.png', type: 'image/png', size: 100 },
+], [
+  { id: 'old-vid', name: 'old.mp4', type: 'video/mp4', size: 300 },
+], [
+  { id: 'old-aud', name: 'old.mp3', type: 'audio/mpeg', size: 200 },
+]).ok, true);
+const editNoteId = editStore.getSnapshot().state.notes[0].id;
+assert.equal(editStore.applyAutoKeywords(editNoteId, '原始笔记', { theme: '原主题', keywords: ['原词'] }).ok, true);
+editClock += 500;
+const attachmentOnly = editStore.update(editNoteId, '原始笔记', undefined, {
+  images: [{ id: 'new-img', name: 'new.png', type: 'image/png', size: 150 }],
+  videos: [{ id: 'new-vid', name: 'new.mp4', type: 'video/mp4', size: 350 }],
+  audios: [{ id: 'new-aud', name: 'new.mp3', type: 'audio/mpeg', size: 250 }],
+});
+assert.equal(attachmentOnly.ok, true);
+assert.equal(attachmentOnly.unchanged, undefined);
+let editedNote = findNote(editStore, editNoteId);
+assert.equal(editedNote.text, '原始笔记');
+assert.equal(editedNote.updatedAt, editClock, 'adding only attachments refreshes updatedAt so the card shows edited');
+assert.ok(editedNote.updatedAt > editedNote.createdAt);
+assert.deepEqual(Array.from(editedNote.images, (item) => item.id), ['old-img', 'new-img'], 'saved images are kept and new ones appended');
+assert.deepEqual(Array.from(editedNote.videos, (item) => item.id), ['old-vid', 'new-vid']);
+assert.deepEqual(Array.from(editedNote.audios, (item) => item.id), ['old-aud', 'new-aud']);
+assert.equal(editedNote.theme, '原主题');
+assert.deepEqual(Array.from(editedNote.keywords), ['原词']);
+assert.equal(editedNote.keywordsState, 'ready');
+assert.equal(editedNote.keywordsManual, false);
+assert.equal(editedNote.keywordsStale, false, 'attachment-only edit does not reset or stale keywords');
+const unchangedClock = editClock + 100;
+const noopEdit = editStore.update(editNoteId, '原始笔记', unchangedClock);
+assert.equal(noopEdit.ok, true);
+assert.equal(noopEdit.unchanged, true);
+assert.equal(findNote(editStore, editNoteId).updatedAt, editClock, 'no-op edit leaves updatedAt untouched');
+
+editClock += 500;
+assert.equal(editStore.update(editNoteId, '改后的正文', undefined, {
+  images: [{ id: 'extra-img', name: 'extra.png', type: 'image/png', size: 175 }],
+}).ok, true);
+editedNote = findNote(editStore, editNoteId);
+assert.equal(editedNote.text, '改后的正文');
+assert.equal(editedNote.updatedAt, editClock);
+assert.deepEqual(Array.from(editedNote.images, (item) => item.id), ['old-img', 'new-img', 'extra-img']);
+assert.deepEqual(Array.from(editedNote.videos, (item) => item.id), ['old-vid', 'new-vid']);
+assert.deepEqual(Array.from(editedNote.audios, (item) => item.id), ['old-aud', 'new-aud']);
+assert.equal(editedNote.theme, '', 'text change resets non-manual keywords');
+assert.deepEqual(Array.from(editedNote.keywords), []);
+assert.equal(editedNote.keywordsState, 'idle');
+assert.equal(editedNote.keywordsManual, false);
+
+// Manual keywords become stale when text changes together with new attachments.
+editClock += 1000;
+assert.equal(editStore.add('手改关键词的笔记').ok, true);
+let manualId = null;
+for (const note of editStore.getSnapshot().state.notes) if (note.text === '手改关键词的笔记') manualId = note.id;
+assert.equal(editStore.saveManualKeywords(manualId, '手改主题', ['手词']).ok, true);
+editClock += 500;
+assert.equal(editStore.update(manualId, '手改关键词的笔记，正文已改', undefined, {
+  audios: [{ id: 'manual-aud', name: 'voice.mp3', type: 'audio/mpeg', size: 100 }],
+}).ok, true);
+let manualNote = findNote(editStore, manualId);
+assert.equal(manualNote.text, '手改关键词的笔记，正文已改');
+assert.equal(manualNote.theme, '手改主题');
+assert.deepEqual(Array.from(manualNote.keywords), ['手词']);
+assert.equal(manualNote.keywordsManual, true);
+assert.equal(manualNote.keywordsStale, true, 'manual keywords are marked stale, not overwritten');
+assert.equal(manualNote.keywordsState, 'ready');
+assert.deepEqual(Array.from(manualNote.audios, (item) => item.id), ['manual-aud']);
+
+// Quota caps apply during edits; excess submissions do not overwrite existing attachments.
+const quotaStore = T.createStore(makeStorage(), () => editClock);
+assert.equal(quotaStore.add('满配笔记', undefined, [
+  { id: 'q1', name: 'q1.png', type: 'image/png', size: 10 },
+  { id: 'q2', name: 'q2.png', type: 'image/png', size: 10 },
+  { id: 'q3', name: 'q3.png', type: 'image/png', size: 10 },
+  { id: 'q4', name: 'q4.png', type: 'image/png', size: 10 },
+], [
+  { id: 'qv1', name: 'qv1.mp4', type: 'video/mp4', size: 10 },
+  { id: 'qv2', name: 'qv2.mp4', type: 'video/mp4', size: 10 },
+], [
+  { id: 'qa1', name: 'qa1.mp3', type: 'audio/mpeg', size: 10 },
+  { id: 'qa2', name: 'qa2.mp3', type: 'audio/mpeg', size: 10 },
+]).ok, true);
+const quotaId = quotaStore.getSnapshot().state.notes[0].id;
+const overflow = quotaStore.update(quotaId, '满配笔记，加一张图', undefined, {
+  images: [{ id: 'q5', name: 'q5.png', type: 'image/png', size: 10 }],
+  videos: [{ id: 'qv3', name: 'qv3.mp4', type: 'video/mp4', size: 10 }],
+  audios: [{ id: 'qa3', name: 'qa3.mp3', type: 'audio/mpeg', size: 10 }],
+});
+assert.equal(overflow.ok, true);
+const quotaNote = findNote(quotaStore, quotaId);
+assert.deepEqual(Array.from(quotaNote.images, (item) => item.id), ['q1', 'q2', 'q3', 'q4']);
+assert.deepEqual(Array.from(quotaNote.videos, (item) => item.id), ['qv1', 'qv2']);
+assert.deepEqual(Array.from(quotaNote.audios, (item) => item.id), ['qa1', 'qa2']);
+assert.equal(quotaNote.text, '满配笔记，加一张图');
+const quotaOnly = quotaStore.update(quotaId, '满配笔记，加一张图', undefined, {
+  images: [{ id: 'q6', name: 'q6.png', type: 'image/png', size: 10 }],
+});
+assert.equal(quotaOnly.ok, true);
+assert.equal(quotaOnly.unchanged, true, 'excess attachment-only edit is a no-op when quotas are full');
+
+// Edit update error branches and failed storage write keep the original note untouched.
+assert.equal(editStore.update('missing-note', 'x', undefined, { images: [{ id: 'z', name: 'z.png', type: 'image/png', size: 1 }] }).error, 'missing');
+assert.equal(editStore.update(editNoteId, '   ', undefined, { images: [{ id: 'z', name: 'z.png', type: 'image/png', size: 1 }] }).error, 'empty');
+const failedEditStorage = makeStorage();
+const failedEditStore = T.createStore(failedEditStorage, () => editClock);
+assert.equal(failedEditStore.add('写入失败前的笔记', undefined, [
+  { id: 'f-old', name: 'f-old.png', type: 'image/png', size: 10 },
+]).ok, true);
+const failedEditId = failedEditStore.getSnapshot().state.notes[0].id;
+const originalSetItem = failedEditStorage.setItem;
+failedEditStorage.setItem = function () { throw new Error('quota exceeded'); };
+const failedWrite = failedEditStore.update(failedEditId, '新正文', undefined, {
+  images: [{ id: 'f-new', name: 'f-new.png', type: 'image/png', size: 20 }],
+});
+assert.equal(failedWrite.ok, false);
+assert.equal(failedWrite.error, 'write');
+const afterFailedWrite = findNote(failedEditStore, failedEditId);
+assert.equal(afterFailedWrite.text, '写入失败前的笔记');
+assert.deepEqual(Array.from(afterFailedWrite.images, (item) => item.id), ['f-old'], 'failed metadata commit does not leave partial attachments');
+failedEditStorage.setItem = originalSetItem;
+
+// Edited media and keyword state persist across reloads.
+const reopenedEdit = T.createStore(editStorage, () => editClock + 5000);
+const reopenedEditedNote = findNote(reopenedEdit, editNoteId);
+assert.deepEqual(Array.from(reopenedEditedNote.images, (item) => item.id), ['old-img', 'new-img', 'extra-img']);
+assert.deepEqual(Array.from(reopenedEditedNote.videos, (item) => item.id), ['old-vid', 'new-vid']);
+assert.deepEqual(Array.from(reopenedEditedNote.audios, (item) => item.id), ['old-aud', 'new-aud']);
+
+// Failed rollback deletions merge into the Retry cleanup queue, and deletion helpers report failure without swallowing it.
+const mergedCleanup = T.mergeCleanupIds(['keep', 'dup'], ['dup', 'new', '', null, 'new']);
+assert.deepEqual(Array.from(mergedCleanup), ['keep', 'dup', 'new']);
+assert.deepEqual(Array.from(T.mergeCleanupIds(undefined, ['a'])), ['a']);
+let deletedBatch = null;
+const cleanupOk = await T.deleteAttachmentBlobs(['a', 'b', 'a', ''], async function (ids) {
+  deletedBatch = ids.slice();
+});
+assert.equal(cleanupOk.ok, true);
+assert.deepEqual(Array.from(cleanupOk.failed), []);
+assert.deepEqual(Array.from(deletedBatch), ['a', 'b']);
+let skippedDelete = false;
+const cleanupEmpty = await T.deleteAttachmentBlobs([], async function () { skippedDelete = true; });
+assert.equal(cleanupEmpty.ok, true);
+assert.equal(skippedDelete, false, 'empty rollback list does not touch IndexedDB');
+let failingBatch = null;
+const cleanupFailed = await T.deleteAttachmentBlobs(['x', 'y'], async function (ids) {
+  failingBatch = ids.slice();
+  throw new Error('quota');
+});
+assert.equal(cleanupFailed.ok, false);
+assert.deepEqual(Array.from(cleanupFailed.failed), ['x', 'y']);
+assert.deepEqual(Array.from(failingBatch), ['x', 'y']);
+
 console.log('client tests: ok');
