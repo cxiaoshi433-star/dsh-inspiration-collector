@@ -550,4 +550,218 @@ assert.equal(T.isKeywordActive('旋律', ''), false);
 assert.equal(T.isKeywordActive('旋律', null), false);
 assert.equal(T.isKeywordActive('副歌', '旋律'), false);
 
+// Stable per-note palette: 8-12 distinct accents, derived from note id only.
+assert.ok(Array.isArray(T.NOTE_PALETTE) && T.NOTE_PALETTE.length >= 8 && T.NOTE_PALETTE.length <= 12);
+assert.equal(new Set(T.NOTE_PALETTE.map((entry) => entry.color)).size, T.NOTE_PALETTE.length, 'palette colours are unique');
+for (const entry of T.NOTE_PALETTE) {
+  assert.match(entry.name, /^[a-z]+$/);
+  assert.match(entry.color, /^#[0-9a-f]{6}$/i);
+}
+const paletteNote = { id: 'palette-note-a', createdAt: 123, theme: '旋律', keywords: ['副歌'] };
+const paletteIndex = T.noteColorIndex(paletteNote);
+assert.ok(Number.isInteger(paletteIndex) && paletteIndex >= 0 && paletteIndex < T.NOTE_PALETTE.length);
+assert.equal(paletteIndex, T.noteColorIndex({ id: 'palette-note-a', createdAt: 999, theme: '完全不同的主题', keywords: [] }), 'colour depends only on the note id, not AI theme or time');
+assert.deepEqual(T.noteAccent(paletteNote), T.noteAccent({ id: 'palette-note-a' }), 'accent is stable across renders');
+assert.equal(T.noteAccent(paletteNote).color, T.NOTE_PALETTE[paletteIndex].color);
+assert.equal(T.noteAccent(paletteNote).name, T.NOTE_PALETTE[paletteIndex].name);
+assert.equal(T.noteColorIndex({ createdAt: 555 }), T.noteColorIndex({ createdAt: 555 }), 'fallback seed is stable when id is missing');
+const seenAccents = new Set();
+for (let i = 0; i < 60; i += 1) seenAccents.add(T.noteColorIndex({ id: 'sample-note-' + i }));
+assert.ok(seenAccents.size >= 5, 'different note ids spread across the palette');
+
+// Collision-free allocation: id-sorted base colour + linear probing, distinct up to the palette size.
+const realCollisionIds = ['nmy2mcrlwe0n1n0y', 'nmw0i9idevpyru'];
+assert.equal(T.noteColorIndex({ id: realCollisionIds[0] }), T.noteColorIndex({ id: realCollisionIds[1] }), 'the two reported real ids share the same base preference');
+const collisionNotes = [
+  ...realCollisionIds.map((id) => ({ id })),
+  { id: 'collide-test-2' }, { id: 'collide-test-17' }, { id: 'collide-test-35' },
+];
+const collisionMap = T.buildNoteAccentMap(collisionNotes);
+assert.equal(collisionMap.size, 5, 'all five colliding ids are present in the accent map');
+for (const note of collisionNotes) assert.equal(typeof collisionMap.get(note.id).index, 'number');
+assert.equal(new Set(collisionNotes.map((note) => collisionMap.get(note.id).index)).size, 5, 'five colliding notes land on five different colours');
+assert.equal(new Set(collisionNotes.map((note) => collisionMap.get(note.id).color)).size, 5, 'five colliding notes get five different colour values');
+assert.notEqual(collisionMap.get(realCollisionIds[0]).index, collisionMap.get(realCollisionIds[1]).index, 'the two reported colliding ids get different colours');
+const collisionReordered = T.buildNoteAccentMap(collisionNotes.slice().reverse());
+for (const note of collisionNotes) {
+  assert.equal(collisionReordered.get(note.id).index, collisionMap.get(note.id).index, 'reordering colliding input keeps the same mapping');
+}
+
+const tenPaletteNotes = Array.from({ length: 10 }, (_, i) => ({ id: 'n' + (2000 + i).toString(36) + 'palette' + i }));
+const tenPaletteMap = T.buildNoteAccentMap(tenPaletteNotes);
+assert.equal(tenPaletteMap.size, 10);
+const tenIndices = new Set(tenPaletteNotes.map((note) => tenPaletteMap.get(note.id).index));
+assert.equal(tenIndices.size, 10, 'ten distinct notes use all ten palette colours');
+assert.equal(new Set(tenPaletteNotes.map((note) => tenPaletteMap.get(note.id).color)).size, 10, 'ten distinct notes never share a colour');
+for (const note of tenPaletteNotes) {
+  assert.ok(tenPaletteMap.get(note.id).index >= 0 && tenPaletteMap.get(note.id).index < T.NOTE_PALETTE.length);
+}
+const reversedPaletteMap = T.buildNoteAccentMap(tenPaletteNotes.slice().reverse());
+for (const note of tenPaletteNotes) {
+  assert.equal(reversedPaletteMap.get(note.id).index, tenPaletteMap.get(note.id).index, 'reordering input keeps the same mapping for ' + note.id);
+  assert.equal(reversedPaletteMap.get(note.id).color, tenPaletteMap.get(note.id).color);
+}
+const filteredPaletteMap = T.buildNoteAccentMap(tenPaletteNotes);
+for (const note of tenPaletteNotes.slice(2, 5)) {
+  assert.equal(filteredPaletteMap.get(note.id).index, tenPaletteMap.get(note.id).index, 'a filtered view looks up the same full-list mapping');
+}
+const addedPaletteMap = T.buildNoteAccentMap(collisionNotes.concat([{ id: 'nzzz-new-note' }]));
+for (const note of collisionNotes) {
+  assert.equal(addedPaletteMap.get(note.id).index, collisionMap.get(note.id).index, 'adding a newer note keeps existing colours for ' + note.id);
+}
+const elevenPaletteMap = T.buildNoteAccentMap(tenPaletteNotes.concat([{ id: 'nzzzz-extra' }]));
+assert.equal(elevenPaletteMap.size, 11);
+assert.ok(elevenPaletteMap.get('nzzzz-extra').index >= 0 && elevenPaletteMap.get('nzzzz-extra').index < T.NOTE_PALETTE.length, 'notes beyond the palette reuse a palette colour');
+const duplicatePaletteMap = T.buildNoteAccentMap([{ id: 'dup-note' }, { id: 'dup-note' }, null, {}, { id: '' }]);
+assert.equal(duplicatePaletteMap.size, 1, 'duplicate and invalid note entries are ignored');
+assert.equal(T.buildNoteAccentMap(null).size, 0);
+assert.equal(T.buildNoteAccentMap('bad').size, 0);
+
+// Video and music attachments: limits, MIME aliases, extension fallback and legacy defaults.
+assert.equal(T.MAX_VIDEOS_PER_NOTE, 2);
+assert.equal(T.MAX_VIDEO_BYTES, 200 * 1024 * 1024);
+assert.equal(T.MAX_AUDIOS_PER_NOTE, 2);
+assert.equal(T.MAX_AUDIO_BYTES, 30 * 1024 * 1024);
+assert.deepEqual(Array.from(T.VIDEO_TYPES), ['video/mp4', 'video/webm', 'video/ogg']);
+for (const type of ['video/mp4', 'video/webm', 'video/ogg']) assert.equal(T.videoTypeSupported(type), true);
+assert.equal(T.videoTypeSupported('video/quicktime'), false);
+assert.equal(T.videoTypeSupported('image/png'), false);
+assert.equal(T.normalizeMediaType('video', '', 'clip.MP4'), 'video/mp4');
+assert.equal(T.normalizeMediaType('video', 'application/octet-stream', 'clip.webm'), 'video/webm');
+assert.equal(T.normalizeMediaType('video', 'video/ogg', ''), 'video/ogg');
+for (const type of ['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav', 'audio/ogg', 'audio/mp4', 'audio/x-m4a', 'audio/aac', 'audio/flac', 'audio/webm']) {
+  assert.equal(T.audioTypeSupported(type), true, type + ' is supported');
+}
+assert.equal(T.audioTypeSupported('audio/midi'), false);
+assert.equal(T.audioTypeSupported('video/mp4'), false);
+assert.equal(T.normalizeMediaType('audio', 'audio/mp3', ''), 'audio/mpeg');
+assert.equal(T.normalizeMediaType('audio', 'audio/x-wav', ''), 'audio/wav');
+assert.equal(T.normalizeMediaType('audio', 'audio/x-m4a', ''), 'audio/mp4');
+assert.equal(T.normalizeMediaType('audio', '', 'song.m4a'), 'audio/mp4');
+assert.equal(T.normalizeMediaType('audio', 'application/octet-stream', 'song.flac'), 'audio/flac');
+assert.equal(T.normalizeMediaType('audio', '', 'song.bin'), '');
+
+const oldNoteDefaults = T.normalizeNote({ id: 'old-defaults', text: '旧笔记没有媒体字段', createdAt: 777, updatedAt: 777 });
+assert.deepEqual(Array.from(oldNoteDefaults.images), []);
+assert.deepEqual(Array.from(oldNoteDefaults.videos), []);
+assert.deepEqual(Array.from(oldNoteDefaults.audios), []);
+
+const videoMetadata = T.normalizeVideos([
+  { id: 'v1', name: ' clip.mp4 ', type: 'video/mp4', size: 1000 },
+  { id: 'v1', name: '重复', type: 'video/mp4', size: 1000 },
+  { id: 'bad-type', name: 'clip.mov', type: 'video/quicktime', size: 1000 },
+  { id: 'too-big', name: 'big.mp4', type: 'video/mp4', size: T.MAX_VIDEO_BYTES + 1 },
+  { id: 'zero', name: 'zero.mp4', type: 'video/mp4', size: 0 },
+  { id: 'v2', name: '镜头.WebM', type: 'VIDEO/WEBM', size: 2000 },
+  { id: 'v3', name: '第三段.ogv', type: 'video/ogg', size: 3000 },
+]);
+assert.equal(videoMetadata.length, T.MAX_VIDEOS_PER_NOTE);
+assert.deepEqual(Array.from(videoMetadata, (item) => item.id), ['v1', 'v2']);
+assert.equal(videoMetadata[0].name, 'clip.mp4');
+assert.equal(videoMetadata[1].type, 'video/webm');
+assert.equal(T.normalizeVideos('not an array').length, 0);
+assert.equal(T.normalizeVideos([{ id: 'x'.repeat(121), type: 'video/mp4', size: 10 }]).length, 0);
+assert.equal(T.normalizeVideos([{ id: 'no-name', type: 'video/webm', size: 10 }])[0].name, 'video');
+
+const audioMetadata = T.normalizeAudios([
+  { id: 'a1', name: 'song.mp3', type: 'audio/mp3', size: 1000 },
+  { id: 'bad-type', name: 'noise.mid', type: 'audio/midi', size: 1000 },
+  { id: 'too-big', name: 'big.wav', type: 'audio/wav', size: T.MAX_AUDIO_BYTES + 1 },
+  { id: 'a2', name: 'voice.m4a', type: '', size: 2000 },
+  { id: 'a3', name: 'extra.flac', type: 'audio/flac', size: 3000 },
+]);
+assert.equal(audioMetadata.length, T.MAX_AUDIOS_PER_NOTE);
+assert.deepEqual(Array.from(audioMetadata, (item) => item.id), ['a1', 'a2']);
+assert.deepEqual(Array.from(audioMetadata, (item) => item.type), ['audio/mpeg', 'audio/mp4']);
+assert.equal(T.normalizeAudios('not an array').length, 0);
+assert.equal(T.normalizeAudios([{ id: 'no-name', type: 'audio/ogg', size: 10 }])[0].name, 'audio');
+
+// Notes keep image, video and audio metadata; backups omit binary metadata and imports keep local attachments.
+let mediaClock = 2400000000000;
+const mediaStorage = makeStorage();
+const mediaStore = T.createStore(mediaStorage, () => mediaClock);
+assert.equal(mediaStore.add('带视频和音乐的笔记', undefined, imageMetadata, videoMetadata, audioMetadata).ok, true);
+let mediaNote = mediaStore.getSnapshot().state.notes[0];
+assert.deepEqual(Array.from(mediaNote.images, (item) => item.id), ['img-a', 'img-b', 'img-c', 'img-d']);
+assert.deepEqual(Array.from(mediaNote.videos, (item) => item.id), ['v1', 'v2']);
+assert.deepEqual(Array.from(mediaNote.audios, (item) => item.id), ['a1', 'a2']);
+mediaClock += 100;
+assert.equal(mediaStore.update(mediaNote.id, '改过的媒体笔记').ok, true);
+mediaNote = mediaStore.getSnapshot().state.notes[0];
+assert.deepEqual(Array.from(mediaNote.images, (item) => item.id), ['img-a', 'img-b', 'img-c', 'img-d']);
+assert.deepEqual(Array.from(mediaNote.videos, (item) => item.id), ['v1', 'v2']);
+assert.deepEqual(Array.from(mediaNote.audios, (item) => item.id), ['a1', 'a2']);
+const mediaExport = mediaStore.exportJson();
+assert.equal(mediaExport.ok, true);
+const mediaExportObject = JSON.parse(mediaExport.json);
+for (const field of ['images', 'videos', 'audios']) {
+  assert.equal(field in mediaExportObject.notes[0], false, 'text backup does not include ' + field);
+}
+const freshMediaStore = T.createStore(makeStorage(), () => mediaClock);
+const freshMediaImport = freshMediaStore.importJson(mediaExport.json);
+assert.equal(freshMediaImport.added, 1);
+const freshMediaNote = freshMediaStore.getSnapshot().state.notes[0];
+assert.deepEqual(Array.from(freshMediaNote.images), []);
+assert.deepEqual(Array.from(freshMediaNote.videos), []);
+assert.deepEqual(Array.from(freshMediaNote.audios), []);
+const mediaImportStorage = makeStorage();
+mediaImportStorage.setItem(T.STORE_KEY, JSON.stringify({
+  version: 2, autoExtract: false, legacyMigrated: true,
+  notes: [Object.assign({}, mediaNote, { text: '旧正文', updatedAt: mediaNote.updatedAt - 1 })],
+}));
+const mediaRestoreStore = T.createStore(mediaImportStorage, () => mediaClock + 1000);
+const mediaRestored = mediaRestoreStore.importJson(mediaExport.json);
+assert.equal(mediaRestored.ok, true);
+assert.equal(mediaRestored.updated, 1);
+const restoredMediaNote = mediaRestoreStore.getSnapshot().state.notes[0];
+assert.equal(restoredMediaNote.text, '改过的媒体笔记');
+assert.deepEqual(Array.from(restoredMediaNote.images, (item) => item.id), ['img-a', 'img-b', 'img-c', 'img-d'], 'import keeps local images');
+assert.deepEqual(Array.from(restoredMediaNote.videos, (item) => item.id), ['v1', 'v2'], 'import keeps local videos');
+assert.deepEqual(Array.from(restoredMediaNote.audios, (item) => item.id), ['a1', 'a2'], 'import keeps local audios');
+assert.deepEqual(Array.from(T.collectAttachmentIds(mediaNote)), ['img-a', 'img-b', 'img-c', 'img-d', 'v1', 'v2', 'a1', 'a2'], 'deleting a note cleans up every attachment id');
+assert.deepEqual(Array.from(T.collectAttachmentIds(null)), []);
+assert.deepEqual(Array.from(T.collectAttachmentIds({ images: [{ id: 'x' }, { id: 'x' }, { id: '' }], videos: [{ id: 'v' }], audios: 'bad' })), ['x', 'v']);
+
+// Saved attachments can be removed one at a time; other media and notes stay intact.
+const expectRemoveError = (result, code) => {
+  assert.equal(result.ok, false);
+  assert.equal(result.error, code);
+};
+let removeClock = 2500000000000;
+const removeStorage = makeStorage();
+const removeStore = T.createStore(removeStorage, () => removeClock);
+assert.equal(removeStore.add('第一条笔记', undefined, imageMetadata, videoMetadata, audioMetadata).ok, true);
+removeClock += 1000;
+assert.equal(removeStore.add('第二条笔记', undefined, [imageMetadata[0]], [], []).ok, true);
+const removeNotes = removeStore.getSnapshot().state.notes;
+const firstNoteId = removeNotes.find((note) => note.text === '第一条笔记').id;
+const secondNoteId = removeNotes.find((note) => note.text === '第二条笔记').id;
+expectRemoveError(removeStore.removeAttachment(firstNoteId, 'unknown', 'v1'), 'invalid');
+expectRemoveError(removeStore.removeAttachment(firstNoteId, 'video', ''), 'invalid');
+expectRemoveError(removeStore.removeAttachment('no-such-note', 'video', 'v1'), 'missing');
+expectRemoveError(removeStore.removeAttachment(firstNoteId, 'video', 'not-in-note'), 'missing-attachment');
+assert.equal(removeStore.removeAttachment(firstNoteId, 'video', 'v1').ok, true);
+let firstNote = removeStore.getSnapshot().state.notes.find((note) => note.id === firstNoteId);
+assert.deepEqual(Array.from(firstNote.videos, (item) => item.id), ['v2'], 'only the chosen video is removed');
+assert.deepEqual(Array.from(firstNote.images, (item) => item.id), ['img-a', 'img-b', 'img-c', 'img-d'], 'images survive video removal');
+assert.deepEqual(Array.from(firstNote.audios, (item) => item.id), ['a1', 'a2'], 'music survives video removal');
+assert.equal(removeStore.removeAttachment(firstNoteId, 'audio', 'a1').ok, true);
+assert.equal(removeStore.removeAttachment(firstNoteId, 'image', 'img-b').ok, true);
+firstNote = removeStore.getSnapshot().state.notes.find((note) => note.id === firstNoteId);
+assert.deepEqual(Array.from(firstNote.audios, (item) => item.id), ['a2'], 'only the chosen track is removed');
+assert.deepEqual(Array.from(firstNote.images, (item) => item.id), ['img-a', 'img-c', 'img-d'], 'only the chosen image is removed');
+assert.deepEqual(Array.from(T.collectAttachmentIds(firstNote)), ['img-a', 'img-c', 'img-d', 'v2', 'a2'], 'remaining attachment ids stay collectable for later cleanup');
+expectRemoveError(removeStore.removeAttachment(firstNoteId, 'video', 'v1'), 'missing-attachment');
+const secondNote = removeStore.getSnapshot().state.notes.find((note) => note.id === secondNoteId);
+assert.deepEqual(Array.from(secondNote.images, (item) => item.id), ['img-a'], 'other notes are untouched');
+const reopenedRemoveStore = T.createStore(removeStorage, () => removeClock + 5000);
+const reopenedFirstNote = reopenedRemoveStore.getSnapshot().state.notes.find((note) => note.id === firstNoteId);
+assert.deepEqual(Array.from(reopenedFirstNote.images, (item) => item.id), ['img-a', 'img-c', 'img-d']);
+assert.deepEqual(Array.from(reopenedFirstNote.videos, (item) => item.id), ['v2']);
+assert.deepEqual(Array.from(reopenedFirstNote.audios, (item) => item.id), ['a2']);
+const removedExport = JSON.parse(reopenedRemoveStore.exportJson().json);
+for (const field of ['images', 'videos', 'audios']) {
+  assert.equal(field in removedExport.notes[0], false, 'text backup still omits ' + field + ' after removal');
+}
+
 console.log('client tests: ok');

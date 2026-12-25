@@ -20,6 +20,59 @@
       const MAX_DATE_MS = 8640000000000000;
       const AROUND_THE_SPARK = 'M8 6.5h20a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H19l-6.5 5v-5H8a4 4 0 0 1-4-4v-12a4 4 0 0 1 4-4Z';
       const SPARK = 'M18 10.3c.8 3.7 2.7 5.6 6.4 6.4-3.7.8-5.6 2.7-6.4 6.4-.8-3.7-2.7-5.6-6.4-6.4 3.7-.8 5.6-2.7 6.4-6.4Z';
+      const NOTE_PALETTE = Object.freeze([
+        Object.freeze({ name: 'coral', color: '#e8614d' }),
+        Object.freeze({ name: 'tangerine', color: '#e8863a' }),
+        Object.freeze({ name: 'amber', color: '#c9932d' }),
+        Object.freeze({ name: 'jade', color: '#2f9f7a' }),
+        Object.freeze({ name: 'teal', color: '#1f9ea0' }),
+        Object.freeze({ name: 'lake', color: '#2f8fd6' }),
+        Object.freeze({ name: 'indigo', color: '#5568d6' }),
+        Object.freeze({ name: 'violet', color: '#7c5cd6' }),
+        Object.freeze({ name: 'plum', color: '#a457b8' }),
+        Object.freeze({ name: 'rose', color: '#d95f92' }),
+      ]);
+      const MAX_IMAGES_PER_NOTE = 4;
+      const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
+      const MAX_VIDEOS_PER_NOTE = 2;
+      const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
+      const MAX_AUDIOS_PER_NOTE = 2;
+      const MAX_AUDIO_BYTES = 30 * 1024 * 1024;
+      const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/bmp'];
+      const VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/ogg'];
+      const AUDIO_TYPES = ['audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/mp4', 'audio/aac', 'audio/flac', 'audio/webm'];
+      const VIDEO_TYPE_ALIASES = Object.freeze({
+        'video/mp4': 'video/mp4',
+        'video/webm': 'video/webm',
+        'video/ogg': 'video/ogg',
+      });
+      const AUDIO_TYPE_ALIASES = Object.freeze({
+        'audio/mpeg': 'audio/mpeg',
+        'audio/mp3': 'audio/mpeg',
+        'audio/wav': 'audio/wav',
+        'audio/x-wav': 'audio/wav',
+        'audio/wave': 'audio/wav',
+        'audio/vnd.wave': 'audio/wav',
+        'audio/ogg': 'audio/ogg',
+        'audio/mp4': 'audio/mp4',
+        'audio/x-m4a': 'audio/mp4',
+        'audio/m4a': 'audio/mp4',
+        'audio/aac': 'audio/aac',
+        'audio/flac': 'audio/flac',
+        'audio/x-flac': 'audio/flac',
+        'audio/webm': 'audio/webm',
+      });
+      const VIDEO_EXTENSION_TYPES = Object.freeze({
+        mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg', ogg: 'video/ogg',
+      });
+      const AUDIO_EXTENSION_TYPES = Object.freeze({
+        mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg',
+        m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', webm: 'audio/webm',
+      });
+      const VIDEO_ACCEPT = 'video/mp4,video/webm,video/ogg,.mp4,.webm,.ogv,.ogg';
+      const AUDIO_ACCEPT = 'audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/aac,audio/flac,audio/webm,.mp3,.wav,.ogg,.m4a,.aac,.flac,.webm';
+      const IMAGE_DB_NAME = 'dsh-inspiration-collector.images.v1';
+      const IMAGE_STORE_NAME = 'images';
 
       const zh = {
         nav: '灵感收集器',
@@ -65,8 +118,8 @@
         voiceErrorTimeout: '转写超时，请再试一次或直接打字。',
         voiceErrorUnavailable: '本地语音服务暂时不可用，请再试一次或直接打字。',
         autoExtract: '自动提炼',
-        autoExtractHintOn: '自动提炼已开启：只把笔记文字发给 DeepSeek；图片只存本机，不会发送。',
-        autoExtractHintOff: '自动提炼已关闭：原文不会发给 DeepSeek；图片只存本机。',
+        autoExtractHintOn: '自动提炼已开启：只把笔记文字发给 DeepSeek；图片、视频和音乐只存本机，不会发送。',
+        autoExtractHintOff: '自动提炼已关闭：原文不会发给 DeepSeek；图片、视频和音乐只存本机。',
         autoExtractTurnedOn: '自动提炼已开启，会为待提炼的笔记补上关键词。',
         autoExtractTurnedOff: '自动提炼已关闭，原文不再发给 DeepSeek。',
         keywordsPending: '正在提炼关键词…',
@@ -105,6 +158,40 @@
         imageUnavailable: '图片暂时无法显示',
         imageUnavailableShort: '图片不可用',
         imageViewerLabel: '图片预览：{name}',
+        attachmentNeedsText: '附件会随笔记文字一起保存，请先写一句再点「记下」。',
+        attachmentLocalHint: '图片、视频和音乐只保存在本机，不会上传。',
+        attachmentSaving: '正在保存附件…',
+        attachmentSaveFailed: '附件没有保存到本机，请再试一次。',
+        attachmentRemoveConfirm: '确认移除',
+        attachmentRemoveConfirmName: '确认移除 {name}',
+        attachmentRemovePrompt: '移除附件「{name}」？',
+        attachmentRemoved: '附件已移除。',
+        attachmentRemovedCleanupFailed: '已从笔记移除，但本机附件文件没有清理干净。请点「重试清理」。',
+        attachmentCleanupPending: '本机还有 {count} 个附件文件待清理。',
+        attachmentCleanupRetry: '重试清理',
+        attachmentCleanupDone: '本机附件文件已清理干净。',
+        attachmentCleanupStillFailed: '本机附件文件仍未清理干净，请稍后重试或重启 DSH。',
+        attachmentRemoveFailed: '附件没能移除，请再试一次。',
+        addVideos: '添加视频',
+        addVideosTitle: '每条笔记最多 2 个视频，单个不超过 200 MB，只保存在本机',
+        videoSomeIgnored: '有 {count} 个视频未添加：仅支持 MP4、WebM、Ogg，单个不超过 200 MB，每条笔记最多 2 个。',
+        videoPendingLabel: '待保存的视频',
+        videoRemove: '移除视频 {name}',
+        videoLabel: '笔记视频',
+        videoPlay: '播放视频 {name}',
+        videoLoading: '正在载入视频…',
+        videoUnavailable: '视频暂时无法播放',
+        videoUnavailableShort: '视频不可用',
+        addAudios: '添加音乐',
+        addAudiosTitle: '每条笔记最多 2 首音乐，单首不超过 30 MB，只保存在本机',
+        audioSomeIgnored: '有 {count} 个音频未添加：仅支持 MP3、WAV、OGG、M4A、AAC、FLAC、WebM，单首不超过 30 MB，每条笔记最多 2 首。',
+        audioPendingLabel: '待保存的音乐',
+        audioRemove: '移除音乐 {name}',
+        audioLabel: '笔记音乐',
+        audioPlay: '播放音乐 {name}',
+        audioLoading: '正在载入音乐…',
+        audioUnavailable: '音乐暂时无法播放',
+        audioUnavailableShort: '音乐不可用',
         searchPlaceholder: '搜索原文或关键词',
         dateLabel: '按日期筛选',
         clearDate: '清除日期',
@@ -191,8 +278,8 @@
         voiceErrorTimeout: 'Transcription timed out. Try again or type instead.',
         voiceErrorUnavailable: 'The local speech service is temporarily unavailable. Try again or type instead.',
         autoExtract: 'Auto keywords',
-        autoExtractHintOn: 'Auto keywords is on: only note text is sent to DeepSeek. Images stay on this computer and are never sent.',
-        autoExtractHintOff: 'Auto keywords is off: note text is not sent to DeepSeek. Images stay on this computer.',
+        autoExtractHintOn: 'Auto keywords is on: only note text is sent to DeepSeek. Images, videos and music stay on this computer and are never sent.',
+        autoExtractHintOff: 'Auto keywords is off: note text is not sent to DeepSeek. Images, videos and music stay on this computer.',
         autoExtractTurnedOn: 'Auto keywords is on. Pending notes will get keywords.',
         autoExtractTurnedOff: 'Auto keywords is off. Note text is no longer sent to DeepSeek.',
         keywordsPending: 'Extracting keywords…',
@@ -231,6 +318,40 @@
         imageUnavailable: 'This image cannot be displayed right now',
         imageUnavailableShort: 'Image unavailable',
         imageViewerLabel: 'Image preview: {name}',
+        attachmentNeedsText: 'Attachments are saved together with the note text. Add a sentence, then save.',
+        attachmentLocalHint: 'Images, videos and music stay on this computer and are never uploaded.',
+        attachmentSaving: 'Saving attachments…',
+        attachmentSaveFailed: 'The attachments were not saved on this computer. Try again.',
+        attachmentRemoveConfirm: 'Confirm remove',
+        attachmentRemoveConfirmName: 'Confirm remove {name}',
+        attachmentRemovePrompt: 'Remove attachment "{name}"?',
+        attachmentRemoved: 'Attachment removed.',
+        attachmentRemovedCleanupFailed: 'Removed from the note, but the local attachment file could not be cleaned up. Select Retry cleanup.',
+        attachmentCleanupPending: '{count} local attachment file(s) still need cleanup.',
+        attachmentCleanupRetry: 'Retry cleanup',
+        attachmentCleanupDone: 'Local attachment files cleaned up.',
+        attachmentCleanupStillFailed: 'Local attachment files are still not cleaned up. Try again later or restart DSH.',
+        attachmentRemoveFailed: 'The attachment could not be removed. Try again.',
+        addVideos: 'Add video',
+        addVideosTitle: 'Up to 2 videos per note, up to 200 MB each, stored on this computer only',
+        videoSomeIgnored: 'Some videos were not added: use MP4, WebM or Ogg, up to 200 MB each and at most 2 videos per note.',
+        videoPendingLabel: 'Videos waiting to be saved',
+        videoRemove: 'Remove video {name}',
+        videoLabel: 'Note videos',
+        videoPlay: 'Play video {name}',
+        videoLoading: 'Loading video…',
+        videoUnavailable: 'This video cannot be played right now',
+        videoUnavailableShort: 'Video unavailable',
+        addAudios: 'Add music',
+        addAudiosTitle: 'Up to 2 music tracks per note, up to 30 MB each, stored on this computer only',
+        audioSomeIgnored: 'Some tracks were not added: use MP3, WAV, OGG, M4A, AAC, FLAC or WebM, up to 30 MB each and at most 2 tracks per note.',
+        audioPendingLabel: 'Music waiting to be saved',
+        audioRemove: 'Remove music {name}',
+        audioLabel: 'Note music',
+        audioPlay: 'Play music {name}',
+        audioLoading: 'Loading music…',
+        audioUnavailable: 'This track cannot be played right now',
+        audioUnavailableShort: 'Music unavailable',
         searchPlaceholder: 'Search notes or keywords',
         dateLabel: 'Filter by date',
         clearDate: 'Clear date',
@@ -365,6 +486,48 @@
         return (hash >>> 0).toString(36);
       }
 
+      function noteColorIndex(note) {
+        const seed = note && typeof note.id === 'string' && note.id !== ''
+          ? note.id
+          : (note && note.createdAt ? String(note.createdAt) : '');
+        return parseInt(hashString(seed), 36) % NOTE_PALETTE.length;
+      }
+
+      function noteAccent(note) {
+        const index = noteColorIndex(note);
+        const entry = NOTE_PALETTE[index];
+        return { index: index, name: entry.name, color: entry.color };
+      }
+
+      function buildNoteAccentMap(notes) {
+        const map = new Map();
+        const source = Array.isArray(notes) ? notes : [];
+        const seen = new Set();
+        const entries = [];
+        for (const note of source) {
+          if (!note || typeof note !== 'object') continue;
+          const id = typeof note.id === 'string' ? note.id : '';
+          if (id === '' || seen.has(id)) continue;
+          seen.add(id);
+          entries.push({ id: id, preferred: noteColorIndex(note) });
+        }
+        entries.sort(function (a, b) { return a.id < b.id ? -1 : a.id > b.id ? 1 : 0; });
+        const size = NOTE_PALETTE.length;
+        const used = new Array(size).fill(false);
+        for (const entry of entries) {
+          let index = -1;
+          for (let step = 0; step < size; step += 1) {
+            const candidate = (entry.preferred + step) % size;
+            if (!used[candidate]) { index = candidate; break; }
+          }
+          if (index === -1) index = entry.preferred;
+          else used[index] = true;
+          const entryColor = NOTE_PALETTE[index];
+          map.set(entry.id, { index: index, name: entryColor.name, color: entryColor.color });
+        }
+        return map;
+      }
+
       function newId(now) {
         return 'n' + now.toString(36) + Math.random().toString(36).slice(2, 9);
       }
@@ -374,41 +537,94 @@
         return Number.isFinite(number) && number > 0 ? number : null;
       }
 
-      const MAX_IMAGES_PER_NOTE = 4;
-      const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
-      const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/bmp'];
-      const IMAGE_DB_NAME = 'dsh-inspiration-collector.images.v1';
-      const IMAGE_STORE_NAME = 'images';
+      function newMediaId(kind, now) {
+        const prefix = kind === 'video' ? 'v' : kind === 'audio' ? 'a' : 'i';
+        return prefix + now.toString(36) + Math.random().toString(36).slice(2, 9);
+      }
 
       function newImageId(now) {
-        return 'i' + now.toString(36) + Math.random().toString(36).slice(2, 9);
+        return newMediaId('image', now);
       }
 
       function imageTypeSupported(type) {
         return IMAGE_TYPES.indexOf(String(type || '').toLowerCase()) !== -1;
       }
 
-      function normalizeImages(value) {
+      function mediaExtension(name) {
+        const base = String(name || '').toLowerCase();
+        const dot = base.lastIndexOf('.');
+        if (dot === -1 || dot === base.length - 1) return '';
+        return base.slice(dot + 1).replace(/[^a-z0-9]/g, '');
+      }
+
+      function normalizeMediaType(kind, type, name) {
+        const raw = String(type || '').toLowerCase();
+        if (kind === 'image') return imageTypeSupported(raw) ? raw : '';
+        const aliases = kind === 'video' ? VIDEO_TYPE_ALIASES : AUDIO_TYPE_ALIASES;
+        if (Object.prototype.hasOwnProperty.call(aliases, raw)) return aliases[raw];
+        if (raw === '' || raw === 'application/octet-stream') {
+          const extensions = kind === 'video' ? VIDEO_EXTENSION_TYPES : AUDIO_EXTENSION_TYPES;
+          const ext = mediaExtension(name);
+          if (ext !== '' && Object.prototype.hasOwnProperty.call(extensions, ext)) return extensions[ext];
+        }
+        return '';
+      }
+
+      function videoTypeSupported(type, name) {
+        return normalizeMediaType('video', type, name) !== '';
+      }
+
+      function audioTypeSupported(type, name) {
+        return normalizeMediaType('audio', type, name) !== '';
+      }
+
+      function normalizeMediaList(value, kind) {
         if (!Array.isArray(value)) return [];
+        const maxCount = kind === 'video' ? MAX_VIDEOS_PER_NOTE : kind === 'audio' ? MAX_AUDIOS_PER_NOTE : MAX_IMAGES_PER_NOTE;
+        const maxBytes = kind === 'video' ? MAX_VIDEO_BYTES : kind === 'audio' ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES;
+        const fallbackName = kind === 'video' ? 'video' : kind === 'audio' ? 'audio' : 'image';
         const out = [];
         const seen = new Set();
         for (const raw of value) {
           if (!raw || typeof raw !== 'object') continue;
           const id = typeof raw.id === 'string' ? raw.id.trim() : '';
-          const type = typeof raw.type === 'string' ? raw.type.toLowerCase() : '';
+          const name = typeof raw.name === 'string' && raw.name.trim() !== '' ? raw.name.trim().slice(0, 120) : fallbackName;
+          const type = normalizeMediaType(kind, raw.type, name);
           const size = Number(raw.size);
-          if (id === '' || id.length > 120 || seen.has(id) || !imageTypeSupported(type)) continue;
-          if (!Number.isFinite(size) || size <= 0 || size > MAX_IMAGE_BYTES) continue;
+          if (id === '' || id.length > 120 || seen.has(id) || type === '') continue;
+          if (!Number.isFinite(size) || size <= 0 || size > maxBytes) continue;
           seen.add(id);
-          out.push({
-            id: id,
-            name: typeof raw.name === 'string' && raw.name.trim() !== '' ? raw.name.trim().slice(0, 120) : 'image',
-            type: type,
-            size: size,
-          });
-          if (out.length >= MAX_IMAGES_PER_NOTE) break;
+          out.push({ id: id, name: name, type: type, size: size });
+          if (out.length >= maxCount) break;
         }
         return out;
+      }
+
+      function normalizeImages(value) {
+        return normalizeMediaList(value, 'image');
+      }
+
+      function normalizeVideos(value) {
+        return normalizeMediaList(value, 'video');
+      }
+
+      function normalizeAudios(value) {
+        return normalizeMediaList(value, 'audio');
+      }
+
+      function collectAttachmentIds(note) {
+        const ids = [];
+        if (!note || typeof note !== 'object') return ids;
+        const seen = new Set();
+        for (const key of ['images', 'videos', 'audios']) {
+          const list = Array.isArray(note[key]) ? note[key] : [];
+          for (const item of list) {
+            if (!item || typeof item.id !== 'string' || item.id === '' || seen.has(item.id)) continue;
+            seen.add(item.id);
+            ids.push(item.id);
+          }
+        }
+        return ids;
       }
 
       let imageDatabasePromise = null;
@@ -545,6 +761,8 @@
         const theme = normalizePhrase(raw.theme, 16);
         const keywords = normalizeKeywords(raw.keywords, theme, 5);
         const images = normalizeImages(raw.images);
+        const videos = normalizeVideos(raw.videos);
+        const audios = normalizeAudios(raw.audios);
         const manual = raw.keywordsManual === true;
         let state = raw.keywordsState === 'ready' || raw.keywordsState === 'error'
           ? raw.keywordsState
@@ -566,6 +784,8 @@
           keywordsState: state,
           keywordsError: error,
           images: images,
+          videos: videos,
+          audios: audios,
         };
       }
 
@@ -708,13 +928,15 @@
             migrationConsumed = true;
             return initialMigrationCount;
           },
-          add: function (text, at, images) {
+          add: function (text, at, images, videos, audios) {
             const value = normalizeText(text);
             if (!value) return { ok: false, error: 'empty' };
             const createdAt = typeof at === 'number' && Number.isFinite(at) ? at : now();
             const note = Object.assign(defaultKeywordFields(), {
               id: newId(createdAt), text: value, createdAt: createdAt, updatedAt: createdAt,
               images: normalizeImages(images),
+              videos: normalizeVideos(videos),
+              audios: normalizeAudios(audios),
             });
             return commit(snapshotState({ notes: sortNotes(state.notes.concat(note)) }));
           },
@@ -750,6 +972,24 @@
             const notes = state.notes.filter(function (note) { return note.id !== id; });
             if (notes.length === state.notes.length) return { ok: false, error: 'missing' };
             return commit(snapshotState({ notes: notes }));
+          },
+          removeAttachment: function (id, kind, attachmentId) {
+            const field = kind === 'video' ? 'videos' : kind === 'audio' ? 'audios' : kind === 'image' ? 'images' : '';
+            if (field === '' || typeof attachmentId !== 'string' || attachmentId === '') return { ok: false, error: 'invalid' };
+            let foundNote = false;
+            let foundAttachment = false;
+            const notes = state.notes.map(function (note) {
+              if (note.id !== id) return note;
+              foundNote = true;
+              const list = Array.isArray(note[field]) ? note[field] : [];
+              const nextList = list.filter(function (item) { return item.id !== attachmentId; });
+              if (nextList.length === list.length) return note;
+              foundAttachment = true;
+              return Object.assign({}, note, { [field]: nextList });
+            });
+            if (!foundNote) return { ok: false, error: 'missing' };
+            if (!foundAttachment) return { ok: false, error: 'missing-attachment' };
+            return commit(snapshotState({ notes: sortNotes(notes) }));
           },
           setAutoExtract: function (enabled) {
             const value = enabled !== false;
@@ -836,7 +1076,9 @@
               let note = normalizeNote(item);
               if (note === null) continue;
               const existing = byId.get(note.id);
-              note = Object.assign({}, note, { images: existing ? existing.images : [] });
+              note = Object.assign({}, note, existing
+                ? { images: existing.images, videos: existing.videos, audios: existing.audios }
+                : { images: [], videos: [], audios: [] });
               if (existing === undefined) {
                 byId.set(note.id, note);
                 added += 1;
@@ -1093,11 +1335,11 @@
       }
 
       const CSS = [
-        '.ic-root{display:flex;flex:1;flex-direction:column;min-height:0;min-width:0;overflow-y:auto;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-family:inherit}',
+        '.ic-root{display:flex;flex:1;flex-direction:column;min-height:0;min-width:0;overflow-y:auto;background-color:var(--dsw-alias-bg-base);background-image:radial-gradient(900px 320px at 10% -10%,color-mix(in srgb,var(--dsw-alias-brand-primary) 9%,transparent),transparent 65%),radial-gradient(760px 280px at 92% 0%,color-mix(in srgb,var(--dsw-alias-state-warn-primary) 7%,transparent),transparent 62%);color:var(--dsw-alias-label-primary);font-family:inherit}',
         '.ic-shell{width:100%;max-width:860px;margin:0 auto;padding:34px 28px 72px;box-sizing:border-box}',
         '.ic-header{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:22px}',
         '.ic-heading{display:flex;align-items:center;gap:12px;min-width:0}',
-        '.ic-mark{display:grid;place-items:center;flex:0 0 auto;width:44px;height:44px;border-radius:13px;color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 11%,transparent)}',
+        '.ic-mark{display:grid;place-items:center;flex:0 0 auto;width:44px;height:44px;border-radius:13px;color:var(--dsw-alias-brand-primary);background:linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 18%,transparent),color-mix(in srgb,var(--dsw-alias-state-warn-primary) 12%,transparent));box-shadow:0 6px 16px color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent)}',
         '.ic-title{margin:0;font-size:24px;line-height:1.25;font-weight:650;letter-spacing:-0.02em}',
         '.ic-subtitle{margin:4px 0 0;font-size:13px;line-height:1.5;color:var(--dsw-alias-label-secondary)}',
         '.ic-header-actions{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:8px}',
@@ -1106,10 +1348,11 @@
         '.ic-btn:focus-visible,.ic-link:focus-visible,.ic-composer textarea:focus-visible,.ic-toolbar input:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
         '.ic-btn:disabled{opacity:.48;cursor:default}',
         '.ic-btn-small{min-height:32px;padding:0 11px;font-size:12px}',
-        '.ic-btn-primary{border-color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 16%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-brand-primary);font-weight:650}',
+        '.ic-btn-primary{border-color:var(--dsw-alias-brand-primary);background:linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 22%,var(--dsw-alias-bg-layer-1)),color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,var(--dsw-alias-bg-layer-1)));color:var(--dsw-alias-brand-primary);font-weight:650;box-shadow:0 2px 8px color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent)}',
         '.ic-btn-primary:hover:not(:disabled){border-color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 25%,var(--dsw-alias-bg-layer-1))}',
         '.ic-btn-stop{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 42%,var(--dsw-alias-border-l1));background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-state-error-primary)}',
-        '.ic-composer{padding:14px 16px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:18px;background:var(--dsw-alias-bg-layer-1)}',
+        '.ic-composer{padding:14px 16px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:18px;background:linear-gradient(180deg,color-mix(in srgb,var(--dsw-alias-bg-layer-1) 96%,var(--dsw-alias-brand-primary)),var(--dsw-alias-bg-layer-1));box-shadow:0 1px 2px color-mix(in srgb,var(--dsw-alias-label-primary) 4%,transparent);transition:border-color .16s ease,box-shadow .16s ease}',
+        '.ic-composer:focus-within{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 42%,var(--dsw-alias-border-l1));box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,transparent)}',
         '.ic-composer textarea{display:block;width:100%;min-height:108px;max-height:300px;resize:vertical;padding:2px 2px 12px;box-sizing:border-box;border:0;outline:0;border-radius:0;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:16px;line-height:1.65}',
         '.ic-composer textarea::placeholder{color:var(--dsw-alias-label-tertiary)}',
         '.ic-composer textarea:focus-visible{outline-offset:0}',
@@ -1149,10 +1392,10 @@
         '.ic-date-box input{width:152px;padding:0 9px}',
         '.ic-toolbar-meta{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;margin:14px 3px 9px;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-tertiary)}',
         '.ic-toolbar-meta-actions{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:10px}',
-        '.ic-layout-switch{display:inline-flex;align-items:center;gap:2px;padding:2px;border:1px solid var(--dsw-alias-border-l1);border-radius:9px;background:var(--dsw-alias-bg-layer-1)}',
+        '.ic-layout-switch{display:inline-flex;align-items:center;gap:2px;padding:2px;border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 18%,var(--dsw-alias-border-l1));border-radius:9px;background:var(--dsw-alias-bg-layer-1)}',
         '.ic-layout-btn{display:inline-flex;align-items:center;justify-content:center;min-height:24px;padding:0 10px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:550;line-height:1;white-space:nowrap;cursor:pointer;transition:background .14s ease,color .14s ease,box-shadow .14s ease}',
         '.ic-layout-btn:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}',
-        '.ic-layout-btn[aria-pressed="true"]{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-brand-primary);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dsw-alias-brand-primary) 32%,transparent)}',
+        '.ic-layout-btn[aria-pressed="true"]{background:linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 20%,var(--dsw-alias-bg-layer-1)),color-mix(in srgb,var(--dsw-alias-brand-primary) 11%,var(--dsw-alias-bg-layer-1)));color:var(--dsw-alias-brand-primary);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dsw-alias-brand-primary) 32%,transparent)}',
         '.ic-layout-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
         '.ic-list{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:11px}',
         '.ic-list[data-layout="horizontal"]{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px}',
@@ -1160,14 +1403,15 @@
         '.ic-list[data-layout="horizontal"] .ic-note{animation:ic-layout-horizontal .2s ease-out}',
         '@keyframes ic-layout-vertical{from{opacity:.001;transform:translateY(2px)}to{opacity:1;transform:none}}',
         '@keyframes ic-layout-horizontal{from{opacity:.001;transform:translateY(4px)}to{opacity:1;transform:none}}',
-        '.ic-note{min-width:0;padding:15px 18px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:14px;background:var(--dsw-alias-bg-layer-1);transition:border-color .14s ease,background .18s ease,box-shadow .18s ease}',
-        '.ic-note:hover{border-color:var(--dsw-alias-border-l2)}',
+        '.ic-note{position:relative;min-width:0;padding:15px 18px 14px;border:1px solid color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 24%,var(--dsw-alias-border-l1));border-radius:14px;background:linear-gradient(135deg,color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 10%,var(--dsw-alias-bg-layer-1)),var(--dsw-alias-bg-layer-1) 46%,color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 5%,var(--dsw-alias-bg-layer-1)));box-shadow:0 1px 2px color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 8%,transparent);transition:border-color .16s ease,background .18s ease,box-shadow .18s ease}',
+        '.ic-note::before{content:"";position:absolute;left:16px;right:16px;top:0;height:2px;border-radius:0 0 2px 2px;background:linear-gradient(90deg,var(--ic-accent,var(--dsw-alias-brand-primary)),transparent);opacity:.78;pointer-events:none}',
+        '.ic-note:hover{border-color:color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 46%,var(--dsw-alias-border-l1));box-shadow:0 8px 22px color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 12%,transparent)}',
         '.ic-note-meta{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 14px}',
         '.ic-note-time{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}',
         '.ic-note-time small{margin-left:7px;font-size:11px;color:var(--dsw-alias-label-tertiary)}',
         '.ic-note-actions{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:4px}',
         '.ic-note-actions .ic-link{font-size:12px;color:var(--dsw-alias-label-tertiary);font-weight:500}',
-        '.ic-note-actions .ic-link:hover{color:var(--dsw-alias-label-primary)}',
+        '.ic-note-actions .ic-link:hover{color:color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 48%,var(--dsw-alias-label-primary))}',
         '.ic-note-actions .ic-link.ic-danger:hover{color:var(--dsw-alias-state-error-primary)}',
         '.ic-note-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px 18px}',
         '.ic-note-keywords{flex:1 1 auto;min-width:0}',
@@ -1176,15 +1420,15 @@
         '.ic-list[data-layout="horizontal"] .ic-note-keywords{flex:0 0 auto;width:100%}',
         '.ic-list[data-layout="horizontal"] .ic-note-side{flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;width:100%;gap:4px 10px}',
         '.ic-list[data-layout="horizontal"] .ic-note-actions{justify-content:flex-start}',
-        '.ic-theme{margin:0;font-size:20px;line-height:1.35;font-weight:700;letter-spacing:-0.015em;color:var(--dsw-alias-brand-primary);overflow-wrap:anywhere}',
+        '.ic-theme{margin:0;font-size:20px;line-height:1.35;font-weight:700;letter-spacing:-0.015em;color:color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 44%,var(--dsw-alias-label-primary));overflow-wrap:anywhere}',
         '.ic-keywords{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}',
         '.ic-keyword{position:relative;overflow:hidden;display:inline-flex;align-items:center;min-height:24px;padding:0 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1.2;cursor:pointer;transition:transform .18s cubic-bezier(.34,1.56,.64,1),border-color .14s ease,color .14s ease,background .14s ease,box-shadow .18s ease}',
-        '.ic-keyword::after{content:"";position:absolute;inset:-40%;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--dsw-alias-brand-primary) 24%,transparent) 0%,transparent 62%);opacity:0;transform:scale(.35);pointer-events:none}',
-        '.ic-keyword:hover{border-color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);transform:translateY(-1px);box-shadow:0 3px 10px color-mix(in srgb,var(--dsw-alias-brand-primary) 16%,transparent)}',
-        '.ic-keyword:active{transform:translateY(0) scale(.95);box-shadow:0 1px 4px color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);transition-duration:.06s}',
+        '.ic-keyword::after{content:"";position:absolute;inset:-40%;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 26%,transparent) 0%,transparent 62%);opacity:0;transform:scale(.35);pointer-events:none}',
+        '.ic-keyword:hover{border-color:var(--ic-accent,var(--dsw-alias-brand-primary));background:color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 11%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);transform:translateY(-1px);box-shadow:0 3px 10px color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 18%,transparent)}',
+        '.ic-keyword:active{transform:translateY(0) scale(.95);box-shadow:0 1px 4px color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 14%,transparent);transition-duration:.06s}',
         '.ic-keyword:active::after{animation:ic-keyword-wave .32s ease-out}',
-        '.ic-keyword[aria-pressed="true"]{border-color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 16%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-brand-primary);box-shadow:0 0 0 1px color-mix(in srgb,var(--dsw-alias-brand-primary) 24%,transparent)}',
-        '.ic-keyword[aria-pressed="true"]:hover{border-color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 21%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-brand-primary);box-shadow:0 3px 10px color-mix(in srgb,var(--dsw-alias-brand-primary) 20%,transparent)}',
+        '.ic-keyword[aria-pressed="true"]{border-color:var(--ic-accent,var(--dsw-alias-brand-primary));background:color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 18%,var(--dsw-alias-bg-layer-1));color:color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 44%,var(--dsw-alias-label-primary));box-shadow:0 0 0 1px color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 28%,transparent)}',
+        '.ic-keyword[aria-pressed="true"]:hover{border-color:var(--ic-accent,var(--dsw-alias-brand-primary));background:color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 23%,var(--dsw-alias-bg-layer-1));color:color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 44%,var(--dsw-alias-label-primary));box-shadow:0 3px 10px color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 22%,transparent)}',
         '.ic-keyword:focus-visible,.ic-kw-input:focus-visible,.ic-switch:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
         '.ic-keyword:focus-visible{box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-brand-primary) 18%,transparent)}',
         '@keyframes ic-keyword-wave{0%{opacity:.65;transform:scale(.35)}100%{opacity:0;transform:scale(1.1)}}',
@@ -1210,7 +1454,7 @@
         '.ic-switch[aria-checked="true"] .ic-switch-thumb{transform:translateX(12px);background:var(--dsw-alias-bg-base)}',
         '.ic-hint-stack{display:flex;flex-direction:column;gap:2px;min-width:0}',
         '.ic-ai-hint{color:var(--dsw-alias-label-tertiary)}',
-        '.ic-note-text{margin:11px 0 0;padding-top:11px;border-top:1px solid var(--dsw-alias-border-l1);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font-size:15px;line-height:1.72;color:var(--dsw-alias-label-primary)}',
+        '.ic-note-text{margin:11px 0 0;padding-top:11px;border-top:1px solid color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 16%,var(--dsw-alias-border-l1));white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font-size:15px;line-height:1.72;color:var(--dsw-alias-label-primary)}',
         '.ic-edit{display:flex;flex-direction:column;gap:9px;margin-top:10px}',
         '.ic-edit textarea{display:block;width:100%;min-height:96px;box-sizing:border-box;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:15px;line-height:1.65;resize:vertical}',
         '.ic-edit-footer{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:12px}',
@@ -1222,14 +1466,39 @@
         '.ic-pending-images{display:flex;flex-wrap:wrap;gap:8px;padding:0 2px 10px}',
         '.ic-pending-image{position:relative;width:88px;height:88px;overflow:hidden;border:1px solid var(--dsw-alias-border-l1);border-radius:11px;background:var(--dsw-alias-bg-layer-2)}',
         '.ic-pending-image img{display:block;width:100%;height:100%;object-fit:cover}',
-        '.ic-pending-remove{position:absolute;top:4px;right:4px;display:grid;place-items:center;width:23px;height:23px;padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:50%;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:16px;line-height:1;cursor:pointer}',
+        '.ic-pending-remove,.ic-media-remove{position:absolute;top:4px;right:4px;display:grid;place-items:center;width:23px;height:23px;padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:50%;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:16px;line-height:1;cursor:pointer}',
         '.ic-pending-remove:disabled{opacity:.45;cursor:default}',
+        '.ic-media-remove{z-index:2;opacity:.9;transition:opacity .14s ease,border-color .14s ease}',
+        '.ic-media-remove:hover,.ic-media-remove:focus-visible{opacity:1;border-color:var(--dsw-alias-brand-primary)}',
         '.ic-composer-hint-note{display:block;padding:0 2px 7px;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-tertiary)}',
-        '.ic-note-images{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px;padding-top:11px;border-top:1px solid var(--dsw-alias-border-l1)}',
+        '.ic-pending-media-list{display:flex;flex-wrap:wrap;gap:8px;padding:0 2px 10px}',
+        '.ic-pending-video-card,.ic-pending-audio-card{position:relative;display:flex;align-items:center;gap:8px;box-sizing:border-box;border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 22%,var(--dsw-alias-border-l1));border-radius:11px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary)}',
+        '.ic-pending-video-card{width:150px;flex-direction:column;align-items:stretch;gap:0;overflow:hidden;padding:0}',
+        '.ic-pending-video-frame{position:relative;width:100%;height:92px;overflow:hidden;background:var(--dsw-alias-bg-base)}',
+        '.ic-pending-video-frame video{display:block;width:100%;height:100%;object-fit:cover;background:var(--dsw-alias-bg-base);pointer-events:none}',
+        '.ic-pending-audio-card{max-width:260px;min-height:54px;padding:8px 34px 8px 10px}',
+        '.ic-pending-clip-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:1.4}',
+        '.ic-pending-video-name{display:block;padding:5px 8px;font-size:11px;line-height:1.35;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+        '.ic-note-images{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px;padding-top:11px;border-top:1px solid color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 16%,var(--dsw-alias-border-l1))}',
+        '.ic-note-videos,.ic-note-audios{display:flex;flex-direction:column;gap:8px;margin-top:11px;padding-top:11px;border-top:1px solid color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 16%,var(--dsw-alias-border-l1))}',
+        '.ic-note-video{display:flex;flex-direction:column;gap:5px;padding:8px;border:1px solid color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 22%,var(--dsw-alias-border-l1));border-radius:11px;background:color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 4%,var(--dsw-alias-bg-layer-2))}',
+        '.ic-note-video video{display:block;width:100%;max-height:260px;border-radius:8px;background:var(--dsw-alias-bg-base)}',
+        '.ic-note-audio{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 22%,var(--dsw-alias-border-l1));border-radius:11px;background:color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 4%,var(--dsw-alias-bg-layer-2))}',
+        '.ic-note-audio audio{display:block;width:100%;height:36px}',
+        '.ic-note-audio-head{display:flex;align-items:center;gap:6px;min-width:0;color:color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 48%,var(--dsw-alias-label-primary))}',
+        '.ic-note-media-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:1.4;color:var(--dsw-alias-label-secondary)}',
+        '.ic-note-media-missing,.ic-note-media-loading{display:grid;place-items:center;min-height:64px;padding:8px;border:1px dashed var(--dsw-alias-border-l2);border-radius:9px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.5;text-align:center}',
+        '.ic-saved-media{position:relative;display:block;min-width:0}',
+        '.ic-saved-media-image{width:112px;height:112px}',
+        '.ic-saved-media-audio .ic-note-audio{padding-right:38px}',
+        '.ic-media-confirm{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:10px;margin-top:10px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:color-mix(in srgb,var(--ic-accent,var(--dsw-alias-brand-primary)) 6%,var(--dsw-alias-bg-layer-2));font-size:12px;line-height:1.5}',
+        '.ic-media-confirm-text{flex:1 1 140px;min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary)}',
+        '.ic-media-confirm .ic-link{font-size:12px}',
+        '.ic-media-confirm .ic-link.ic-danger{color:var(--dsw-alias-state-error-primary)}',
         '.ic-note-image{display:block;box-sizing:border-box;width:112px;height:112px;padding:0;overflow:hidden;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-tertiary);font:inherit;cursor:pointer;transition:border-color .14s ease}',
         '.ic-note-image:hover{border-color:var(--dsw-alias-brand-primary)}',
         '.ic-note-image img{display:block;width:100%;height:100%;object-fit:cover}',
-        '.ic-note-image:focus-visible,.ic-pending-remove:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
+        '.ic-note-image:focus-visible,.ic-pending-remove:focus-visible,.ic-media-remove:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
         '.ic-note-image-missing,.ic-note-image-loading{display:grid;place-items:center;padding:8px;text-align:center;font-size:12px;line-height:1.5;cursor:default}',
         '.ic-note-image-loading{background:linear-gradient(110deg,var(--dsw-alias-bg-layer-2) 35%,var(--dsw-alias-bg-layer-1) 50%,var(--dsw-alias-bg-layer-2) 65%);background-size:220% 100%;animation:ic-image-shimmer 1.4s linear infinite}',
         '@keyframes ic-image-shimmer{0%{background-position:100% 0}100%{background-position:-100% 0}}',
@@ -1241,8 +1510,8 @@
         '.ic-image-lightbox-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
         '@media (max-width:680px){.ic-list[data-layout="horizontal"]{grid-template-columns:minmax(0,1fr)}}',
         '@media (max-width:640px){.ic-shell{padding:24px 16px 56px}.ic-header{flex-direction:column;gap:14px}.ic-header-actions{justify-content:flex-start}.ic-title{font-size:22px}.ic-btn{min-height:38px}.ic-composer{padding:12px 13px 11px}.ic-search{flex-basis:100%}.ic-date-box{margin-left:auto}.ic-note{padding:14px 14px 13px}.ic-note-top{flex-direction:column}.ic-note-side{flex-direction:row;align-items:center;justify-content:space-between;width:100%;flex-wrap:wrap}.ic-theme{font-size:19px}.ic-switch{min-height:36px}}',
-        '@media (max-width:640px){.ic-note-image{width:96px;height:96px}.ic-image-lightbox{padding:12px}.ic-pending-image{width:78px;height:78px}}',
-        '@media (prefers-reduced-motion:reduce){.ic-dot[data-pulse="true"],.ic-progress>span[data-indeterminate="true"],.ic-note-image-loading,.ic-list[data-layout] .ic-note{animation:none}.ic-progress>span[data-indeterminate="true"]{width:100%;opacity:.45}.ic-keyword::after{display:none}.ic-keyword,.ic-keyword:hover,.ic-keyword:active{transform:none}.ic-btn,.ic-note-image,.ic-keyword,.ic-layout-btn,.ic-note{transition:none}}',
+        '@media (max-width:640px){.ic-note-image,.ic-saved-media-image{width:96px;height:96px}.ic-image-lightbox{padding:12px}.ic-pending-image{width:78px;height:78px}}',
+        '@media (prefers-reduced-motion:reduce){.ic-dot[data-pulse="true"],.ic-progress>span[data-indeterminate="true"],.ic-note-image-loading,.ic-list[data-layout] .ic-note{animation:none}.ic-progress>span[data-indeterminate="true"]{width:100%;opacity:.45}.ic-keyword::after{display:none}.ic-keyword,.ic-keyword:hover,.ic-keyword:active{transform:none}.ic-btn,.ic-note-image,.ic-keyword,.ic-layout-btn,.ic-note,.ic-composer,.ic-note-video,.ic-note-audio,.ic-pending-video-card,.ic-pending-audio-card,.ic-media-remove{transition:none}}',
       ].join('\n');
 
       function Icon(props) {
@@ -1273,7 +1542,22 @@
           h('path', { d: 'm4.5 14.2 4-4 2.7 2.7 1.9-1.9 2.6 2.6', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }));
       }
 
-      function useStoredImageUrl(imageId) {
+      function VideoIcon(props) {
+        const size = props.size || 16;
+        return h('svg', { viewBox: '0 0 20 20', width: size, height: size, fill: 'none', 'aria-hidden': true, focusable: 'false' },
+          h('rect', { x: 2.5, y: 4, width: 15, height: 12, rx: 2.5, stroke: 'currentColor', strokeWidth: 1.5 }),
+          h('path', { d: 'M8.2 7.4v5.2l4.4-2.6Z', fill: 'currentColor' }));
+      }
+
+      function MusicIcon(props) {
+        const size = props.size || 16;
+        return h('svg', { viewBox: '0 0 20 20', width: size, height: size, fill: 'none', 'aria-hidden': true, focusable: 'false' },
+          h('path', { d: 'M8 14.5V5.8l7-1.4v8.4M8 8l7-1.4', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }),
+          h('ellipse', { cx: 5.8, cy: 14.7, rx: 2.3, ry: 1.8, fill: 'currentColor' }),
+          h('ellipse', { cx: 12.8, cy: 13.1, rx: 2.3, ry: 1.8, fill: 'currentColor' }));
+      }
+
+      function useStoredMediaUrl(imageId) {
         const [loaded, setLoaded] = useState({ url: null, missing: false });
         useEffect(function () {
           let cancelled = false;
@@ -1285,7 +1569,10 @@
               setLoaded({ url: null, missing: true });
               return;
             }
-            objectUrl = URL.createObjectURL(record.blob);
+            const storedBlob = record.type && record.blob.type !== record.type
+              ? record.blob.slice(0, record.blob.size, record.type)
+              : record.blob;
+            objectUrl = URL.createObjectURL(storedBlob);
             setLoaded({ url: objectUrl, missing: false });
           }, function () {
             if (!cancelled) setLoaded({ url: null, missing: true });
@@ -1301,7 +1588,7 @@
       function StoredImage(props) {
         const image = props.image;
         const t = props.t;
-        const loaded = useStoredImageUrl(image.id);
+        const loaded = useStoredMediaUrl(image.id);
         if (loaded.missing) {
           return h('div', { className: 'ic-note-image ic-note-image-missing', role: 'img', 'aria-label': t('imageUnavailable') },
             h('span', null, t('imageUnavailableShort')));
@@ -1314,10 +1601,52 @@
         }, h('img', { src: loaded.url, alt: image.name || t('imageAlt'), loading: 'lazy' }));
       }
 
+      function StoredVideo(props) {
+        const video = props.video;
+        const t = props.t;
+        const loaded = useStoredMediaUrl(video.id);
+        if (loaded.missing) {
+          return h('div', { className: 'ic-note-video' },
+            h('div', { className: 'ic-note-media-missing', role: 'status' }, t('videoUnavailable')));
+        }
+        if (!loaded.url) {
+          return h('div', { className: 'ic-note-video' },
+            h('div', { className: 'ic-note-media-loading', role: 'status' }, t('videoLoading')));
+        }
+        return h('div', { className: 'ic-note-video' },
+          h('video', {
+            controls: true, preload: 'metadata', playsInline: true, src: loaded.url,
+            'aria-label': t('videoPlay', { name: video.name }),
+          }),
+          h('span', { className: 'ic-note-media-name', title: video.name }, video.name));
+      }
+
+      function StoredAudio(props) {
+        const audio = props.audio;
+        const t = props.t;
+        const loaded = useStoredMediaUrl(audio.id);
+        if (loaded.missing) {
+          return h('div', { className: 'ic-note-audio' },
+            h('div', { className: 'ic-note-media-missing', role: 'status' }, t('audioUnavailable')));
+        }
+        if (!loaded.url) {
+          return h('div', { className: 'ic-note-audio' },
+            h('div', { className: 'ic-note-media-loading', role: 'status' }, t('audioLoading')));
+        }
+        return h('div', { className: 'ic-note-audio' },
+          h('div', { className: 'ic-note-audio-head' },
+            h(MusicIcon, { size: 14 }),
+            h('span', { className: 'ic-note-media-name', title: audio.name }, audio.name)),
+          h('audio', {
+            controls: true, preload: 'metadata', src: loaded.url,
+            'aria-label': t('audioPlay', { name: audio.name }),
+          }));
+      }
+
       function ImageLightbox(props) {
         const t = props.t;
         const image = props.image;
-        const loaded = useStoredImageUrl(image.id);
+        const loaded = useStoredMediaUrl(image.id);
         const closeRef = useRef(null);
         useEffect(function () {
           if (closeRef.current) closeRef.current.focus();
@@ -1598,16 +1927,24 @@
           const [voiceMsg, setVoiceMsg] = useState(null);
           const [speechInfo, setSpeechInfo] = useState({ available: false, catalog: null, loading: false });
           const [pendingImages, setPendingImages] = useState([]);
+          const [pendingVideos, setPendingVideos] = useState([]);
+          const [pendingAudios, setPendingAudios] = useState([]);
           const [savingDraft, setSavingDraft] = useState(false);
           const [previewImage, setPreviewImage] = useState(null);
+          const [removingMedia, setRemovingMedia] = useState(null);
+          const [cleanupIds, setCleanupIds] = useState([]);
           const draftRef = useRef(null);
           const fileRef = useRef(null);
           const imageInputRef = useRef(null);
+          const videoInputRef = useRef(null);
+          const audioInputRef = useRef(null);
           const editBoxRef = useRef(null);
           const themeInputRef = useRef(null);
           const confirmDeleteRef = useRef(null);
           const noteActionRefs = useRef(new Map());
           const keywordActionRefs = useRef(new Map());
+          const mediaRemoveRefs = useRef(new Map());
+          const confirmMediaRef = useRef(null);
           const activeRef = useRef(null);
           const runRef = useRef(0);
           const mountedRef = useRef(true);
@@ -1616,6 +1953,10 @@
           const savingDraftRef = useRef(false);
           const pendingImagesRef = useRef(pendingImages);
           pendingImagesRef.current = pendingImages;
+          const pendingVideosRef = useRef(pendingVideos);
+          pendingVideosRef.current = pendingVideos;
+          const pendingAudiosRef = useRef(pendingAudios);
+          pendingAudiosRef.current = pendingAudios;
           const t = typeof props.t === 'function'
             ? props.t
             : (key, vars) => formatMessage((zh[key] || en[key] || key), vars);
@@ -1626,8 +1967,10 @@
 
           useEffect(function () {
             return function () {
-              for (const image of pendingImagesRef.current) {
-                try { URL.revokeObjectURL(image.url); } catch (_error) {}
+              for (const list of [pendingImagesRef.current, pendingVideosRef.current, pendingAudiosRef.current]) {
+                for (const item of list) {
+                  try { URL.revokeObjectURL(item.url); } catch (_error) {}
+                }
               }
             };
           }, []);
@@ -1661,6 +2004,18 @@
           useEffect(function () {
             if (keywordEditId !== null && themeInputRef.current) themeInputRef.current.focus();
           }, [keywordEditId]);
+
+          useEffect(function () {
+            if (removingMedia === null) return undefined;
+            if (confirmMediaRef.current) confirmMediaRef.current.focus();
+            function handleMediaEscape(event) {
+              if (event.key !== 'Escape') return;
+              event.preventDefault();
+              cancelMediaRemove();
+            }
+            window.addEventListener('keydown', handleMediaEscape);
+            return function () { window.removeEventListener('keydown', handleMediaEscape); };
+          }, [removingMedia]);
 
           const localProvider = useMemo(function () {
             return pickLocalProvider(speechInfo.catalog);
@@ -1704,29 +2059,49 @@
             return true;
           }, [t]);
 
-          function addImageFiles(files) {
+          function pendingListFor(kind) {
+            return kind === 'video' ? pendingVideos : kind === 'audio' ? pendingAudios : pendingImages;
+          }
+
+          function setPendingListFor(kind, updater) {
+            if (kind === 'video') setPendingVideos(updater);
+            else if (kind === 'audio') setPendingAudios(updater);
+            else setPendingImages(updater);
+          }
+
+          function addAttachmentFiles(kind, files) {
             if (savingDraftRef.current || !Array.isArray(files) || files.length === 0) return;
+            const maxCount = kind === 'video' ? MAX_VIDEOS_PER_NOTE : kind === 'audio' ? MAX_AUDIOS_PER_NOTE : MAX_IMAGES_PER_NOTE;
+            const maxBytes = kind === 'video' ? MAX_VIDEO_BYTES : kind === 'audio' ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES;
+            const ignoredKey = kind === 'video' ? 'videoSomeIgnored' : kind === 'audio' ? 'audioSomeIgnored' : 'imageSomeIgnored';
+            const fallbackName = kind === 'video' ? 'video' : kind === 'audio' ? 'audio' : 'image';
+            const current = pendingListFor(kind);
             const valid = files.filter(function (file) {
-              return imageTypeSupported(file.type) && Number(file.size) > 0 && Number(file.size) <= MAX_IMAGE_BYTES;
+              return normalizeMediaType(kind, file.type, file.name) !== '' && Number(file.size) > 0 && Number(file.size) <= maxBytes;
             });
-            const room = Math.max(0, MAX_IMAGES_PER_NOTE - pendingImages.length);
+            const room = Math.max(0, maxCount - current.length);
             const chosen = valid.slice(0, room);
             const ignored = files.length - chosen.length;
             if (chosen.length === 0) {
-              if (ignored > 0) flash(t('imageSomeIgnored', { count: ignored }), 'warning');
+              if (ignored > 0) flash(t(ignoredKey, { count: ignored }), 'warning');
               return;
             }
             const now = Date.now();
             const items = chosen.map(function (file) {
-              const type = String(file.type).toLowerCase();
+              const type = normalizeMediaType(kind, file.type, file.name);
+              const blob = String(file.type || '').toLowerCase() === type ? file : file.slice(0, file.size, type);
               return {
-                id: newImageId(now), name: (file.name || 'image').slice(0, 120), type: type,
-                size: file.size, blob: file, url: URL.createObjectURL(file),
+                id: newMediaId(kind, now), name: (file.name || fallbackName).slice(0, 120), type: type,
+                size: file.size, blob: blob, url: URL.createObjectURL(blob),
               };
             });
-            setPendingImages(function (previous) { return previous.concat(items); });
-            if (ignored > 0) flash(t('imageSomeIgnored', { count: ignored }), 'warning');
+            setPendingListFor(kind, function (previous) { return previous.concat(items); });
+            if (ignored > 0) flash(t(ignoredKey, { count: ignored }), 'warning');
           }
+
+          function addImageFiles(files) { addAttachmentFiles('image', files); }
+          function addVideoFiles(files) { addAttachmentFiles('video', files); }
+          function addAudioFiles(files) { addAttachmentFiles('audio', files); }
 
           function handleImagePick(event) {
             const input = event.target;
@@ -1735,22 +2110,52 @@
             addImageFiles(files);
           }
 
-          function removePendingImage(id) {
+          function handleVideoPick(event) {
+            const input = event.target;
+            const files = Array.from(input.files || []);
+            input.value = '';
+            addVideoFiles(files);
+          }
+
+          function handleAudioPick(event) {
+            const input = event.target;
+            const files = Array.from(input.files || []);
+            input.value = '';
+            addAudioFiles(files);
+          }
+
+          function removePendingAttachment(kind, id) {
             if (savingDraftRef.current) return;
-            const target = pendingImages.find(function (image) { return image.id === id; });
+            const target = pendingListFor(kind).find(function (item) { return item.id === id; });
             if (!target) return;
             try { URL.revokeObjectURL(target.url); } catch (_error) {}
-            setPendingImages(function (previous) { return previous.filter(function (image) { return image.id !== id; }); });
+            setPendingListFor(kind, function (previous) { return previous.filter(function (item) { return item.id !== id; }); });
           }
+
+          function removePendingImage(id) { removePendingAttachment('image', id); }
+          function removePendingVideo(id) { removePendingAttachment('video', id); }
+          function removePendingAudio(id) { removePendingAttachment('audio', id); }
 
           function openImagePicker() {
             if (!savingDraftRef.current && imageInputRef.current) imageInputRef.current.click();
           }
 
-          function releasePendingImages(images) {
-            for (const image of images) {
-              try { URL.revokeObjectURL(image.url); } catch (_error) {}
+          function openVideoPicker() {
+            if (!savingDraftRef.current && videoInputRef.current) videoInputRef.current.click();
+          }
+
+          function openAudioPicker() {
+            if (!savingDraftRef.current && audioInputRef.current) audioInputRef.current.click();
+          }
+
+          function releasePendingUrls(items) {
+            for (const item of items) {
+              try { URL.revokeObjectURL(item.url); } catch (_error) {}
             }
+          }
+
+          function releasePendingImages(images) {
+            releasePendingUrls(images);
           }
 
           const saveDraft = useCallback(async function () {
@@ -1758,37 +2163,48 @@
             if (savingDraftRef.current) return;
             if (normalizeText(draft) === '') return;
             const images = pendingImages.slice();
+            const videos = pendingVideos.slice();
+            const audios = pendingAudios.slice();
             const metadata = images.map(function (image) {
               return { id: image.id, name: image.name, type: image.type, size: image.size };
             });
+            const videoMetadata = videos.map(function (video) {
+              return { id: video.id, name: video.name, type: video.type, size: video.size };
+            });
+            const audioMetadata = audios.map(function (audio) {
+              return { id: audio.id, name: audio.name, type: audio.type, size: audio.size };
+            });
+            const attachments = images.concat(videos, audios);
             savingDraftRef.current = true;
             setSavingDraft(true);
             const storedIds = [];
             try {
               try {
-                for (const image of images) {
-                  await imageStorePut(image.id, {
-                    id: image.id, name: image.name, type: image.type, size: image.size,
-                    blob: image.blob, createdAt: Date.now(),
+                for (const item of attachments) {
+                  await imageStorePut(item.id, {
+                    id: item.id, name: item.name, type: item.type, size: item.size,
+                    blob: item.blob, createdAt: Date.now(),
                   });
-                  storedIds.push(image.id);
+                  storedIds.push(item.id);
                 }
               } catch (_error) {
                 for (const id of storedIds) {
                   try { await imageStoreDelete([id]); } catch (_ignored) {}
                 }
-                flash(t('imageSaveFailed'), 'error');
+                flash(t('attachmentSaveFailed'), 'error');
                 return;
               }
-              const result = store.add(draft, undefined, metadata);
+              const result = store.add(draft, undefined, metadata, videoMetadata, audioMetadata);
               if (flashStorageError(result)) {
                 if (storedIds.length > 0) {
                   try { await imageStoreDelete(storedIds); } catch (_ignored) {}
                 }
                 return;
               }
-              releasePendingImages(images);
+              releasePendingUrls(attachments);
               setPendingImages([]);
+              setPendingVideos([]);
+              setPendingAudios([]);
               setDraft('');
               setVoiceMsg(null);
               flash(t('saved'), 'success');
@@ -1797,7 +2213,7 @@
               savingDraftRef.current = false;
               setSavingDraft(false);
             }
-          }, [draft, flash, flashStorageError, pendingImages, phase, store, t]);
+          }, [draft, flash, flashStorageError, pendingAudios, pendingImages, pendingVideos, phase, store, t]);
 
           const finishRecording = useCallback(async function (hitLimit) {
             const active = activeRef.current;
@@ -2085,6 +2501,7 @@
           }, []);
 
           const filtered = useMemo(function () { return filterNotes(notes, query, date); }, [notes, query, date]);
+          const accentMap = useMemo(function () { return buildNoteAccentMap(notes); }, [notes]);
           const busy = phase === 'requesting' || phase === 'recording' || phase === 'transcribing' || phase === 'preparing';
           const hasFilters = query.trim() !== '' || date !== '';
           const autoExtract = snapshot.state.autoExtract !== false;
@@ -2217,14 +2634,92 @@
             window.setTimeout(function () { focusNoteAction(id); }, 0);
           }
 
+          function registerMediaRemoveRef(key, element) {
+            if (element) mediaRemoveRefs.current.set(key, element);
+            else mediaRemoveRefs.current.delete(key);
+          }
+
+          function requestMediaRemove(note, kind, item) {
+            setRemovingMedia({ noteId: note.id, kind: kind, id: item.id, name: item.name });
+          }
+
+          function cancelMediaRemove() {
+            const current = removingMedia;
+            setRemovingMedia(null);
+            if (!current) return;
+            window.setTimeout(function () {
+              const target = mediaRemoveRefs.current.get(current.noteId + ':' + current.kind + ':' + current.id);
+              if (target) target.focus();
+            }, 0);
+          }
+
+          async function removeStoredAttachment(noteId, kind, attachmentId) {
+            const result = store.removeAttachment(noteId, kind, attachmentId);
+            if (!result || !result.ok) {
+              setRemovingMedia(null);
+              if (result && (result.error === 'read' || result.error === 'write')) flashStorageError(result);
+              else flash(t('attachmentRemoveFailed'), 'error');
+              window.setTimeout(function () { focusNoteAction(noteId); }, 0);
+              return;
+            }
+            if (previewImage && previewImage.id === attachmentId) setPreviewImage(null);
+            setRemovingMedia(null);
+            let cleaned = true;
+            try {
+              await imageStoreDelete([attachmentId]);
+            } catch (_error) {
+              cleaned = false;
+            }
+            if (!mountedRef.current) return;
+            if (cleaned) {
+              flash(t('attachmentRemoved'), 'success');
+            } else {
+              setCleanupIds(function (previous) {
+                return previous.indexOf(attachmentId) === -1 ? previous.concat(attachmentId) : previous;
+              });
+              flash(t('attachmentRemovedCleanupFailed'), 'error');
+            }
+            window.setTimeout(function () { focusNoteAction(noteId); }, 0);
+          }
+
+          async function retryAttachmentCleanup() {
+            if (cleanupIds.length === 0) return;
+            const failed = [];
+            for (const id of cleanupIds) {
+              try {
+                await imageStoreDelete([id]);
+              } catch (_error) {
+                failed.push(id);
+              }
+            }
+            if (!mountedRef.current) return;
+            setCleanupIds(failed);
+            if (failed.length === 0) flash(t('attachmentCleanupDone'), 'success');
+            else flash(t('attachmentCleanupStillFailed'), 'error');
+          }
+
+          function renderMediaRemove(note, kind, item) {
+            const key = note.id + ':' + kind + ':' + item.id;
+            const label = t(kind + 'Remove', { name: item.name });
+            const expanded = removingMedia !== null && removingMedia.noteId === note.id && removingMedia.kind === kind && removingMedia.id === item.id;
+            return h('button', {
+              type: 'button', className: 'ic-media-remove',
+              'aria-label': label, title: label, 'aria-expanded': expanded,
+              ref: function (element) { registerMediaRemoveRef(key, element); },
+              onClick: function () { requestMediaRemove(note, kind, item); },
+            }, '×');
+          }
+
           function deleteNote(id) {
             const index = filtered.findIndex(function (note) { return note.id === id; });
             const neighbor = index >= 0 ? (filtered[index + 1] || filtered[index - 1]) : null;
             const imageIds = index >= 0 && filtered[index].images ? filtered[index].images.map(function (image) { return image.id; }) : [];
+            const attachmentIds = index >= 0 ? collectAttachmentIds(filtered[index]) : [];
             const result = store.remove(id);
             if (!flashStorageError(result)) {
-              if (imageIds.length > 0) void imageStoreDelete(imageIds).catch(function () {});
+              if (attachmentIds.length > 0) void imageStoreDelete(attachmentIds).catch(function () {});
               if (previewImage && imageIds.indexOf(previewImage.id) !== -1) setPreviewImage(null);
+              if (removingMedia && removingMedia.noteId === id) setRemovingMedia(null);
               setDeletingId(null);
               if (editingId === id) {
                 setEditingId(null);
@@ -2398,12 +2893,24 @@
             ref: imageInputRef, className: 'ic-file', type: 'file', accept: IMAGE_TYPES.join(','),
             multiple: true, onChange: handleImagePick, tabIndex: -1, 'aria-hidden': true,
           });
+          const videoInput = h('input', {
+            ref: videoInputRef, className: 'ic-file', type: 'file', accept: VIDEO_ACCEPT,
+            multiple: true, onChange: handleVideoPick, tabIndex: -1, 'aria-hidden': true,
+          });
+          const audioInput = h('input', {
+            ref: audioInputRef, className: 'ic-file', type: 'file', accept: AUDIO_ACCEPT,
+            multiple: true, onChange: handleAudioPick, tabIndex: -1, 'aria-hidden': true,
+          });
 
-          function renderPendingImages() {
-            if (pendingImages.length === 0) return null;
-            return [
-              h('div', { key: 'images-hint', className: 'ic-composer-hint-note' }, t(normalizeText(draft) === '' ? 'imageNeedsText' : 'addImagesTitle')),
-              h('div', { key: 'images', className: 'ic-pending-images', role: 'group', 'aria-label': t('imagePendingLabel') },
+          function renderPendingAttachments() {
+            const hasPending = pendingImages.length > 0 || pendingVideos.length > 0 || pendingAudios.length > 0;
+            if (!hasPending) return null;
+            const sections = [
+              h('div', { key: 'attachments-hint', className: 'ic-composer-hint-note' },
+                t(normalizeText(draft) === '' ? 'attachmentNeedsText' : 'attachmentLocalHint')),
+            ];
+            if (pendingImages.length > 0) {
+              sections.push(h('div', { key: 'images', className: 'ic-pending-images', role: 'group', 'aria-label': t('imagePendingLabel') },
                 pendingImages.map(function (image) {
                   return h('div', { key: image.id, className: 'ic-pending-image' },
                     h('img', { src: image.url, alt: image.name || t('imageAlt') }),
@@ -2412,8 +2919,36 @@
                       'aria-label': t('imageRemove', { name: image.name }), title: t('imageRemove', { name: image.name }),
                       onClick: function () { removePendingImage(image.id); },
                     }, '×'));
-                })),
-            ];
+                })));
+            }
+            if (pendingVideos.length > 0) {
+              sections.push(h('div', { key: 'videos', className: 'ic-pending-media-list', role: 'group', 'aria-label': t('videoPendingLabel') },
+                pendingVideos.map(function (video) {
+                  return h('div', { key: video.id, className: 'ic-pending-video-card' },
+                    h('div', { className: 'ic-pending-video-frame' },
+                      h('video', { src: video.url, muted: true, playsInline: true, preload: 'metadata', 'aria-hidden': true })),
+                    h('span', { className: 'ic-pending-video-name', title: video.name }, video.name),
+                    h('button', {
+                      type: 'button', className: 'ic-pending-remove', disabled: savingDraft,
+                      'aria-label': t('videoRemove', { name: video.name }), title: t('videoRemove', { name: video.name }),
+                      onClick: function () { removePendingVideo(video.id); },
+                    }, '×'));
+                })));
+            }
+            if (pendingAudios.length > 0) {
+              sections.push(h('div', { key: 'audios', className: 'ic-pending-media-list', role: 'group', 'aria-label': t('audioPendingLabel') },
+                pendingAudios.map(function (audio) {
+                  return h('div', { key: audio.id, className: 'ic-pending-audio-card' },
+                    h(MusicIcon, { size: 16 }),
+                    h('span', { className: 'ic-pending-clip-name', title: audio.name }, audio.name),
+                    h('button', {
+                      type: 'button', className: 'ic-pending-remove', disabled: savingDraft,
+                      'aria-label': t('audioRemove', { name: audio.name }), title: t('audioRemove', { name: audio.name }),
+                      onClick: function () { removePendingAudio(audio.id); },
+                    }, '×'));
+                })));
+            }
+            return sections;
           }
 
           function renderKeywordEditor(note) {
@@ -2499,7 +3034,11 @@
                 const isDeleting = deletingId === note.id;
                 const jobKind = jobs[note.id] || null;
                 const actionsHidden = isEditing || isEditingKeywords;
-                return h('article', { key: note.id, className: 'ic-note', 'data-note-id': note.id },
+                const accent = accentMap.get(note.id) || noteAccent(note);
+                return h('article', {
+                  key: note.id, className: 'ic-note', 'data-note-id': note.id,
+                  'data-accent': accent.name, style: { '--ic-accent': accent.color },
+                },
                   h('div', { className: 'ic-note-top' },
                     h('div', { className: 'ic-note-keywords' },
                       isEditingKeywords ? renderKeywordEditor(note) : renderKeywordBlock(note, jobKind)),
@@ -2540,10 +3079,38 @@
                           h('button', { type: 'button', className: 'ic-btn ic-btn-small ic-btn-primary', disabled: normalizeText(editText) === '', onClick: function () { saveEdit(note.id); } }, t('saveEdit'))))
                     : h('p', { className: 'ic-note-text' }, note.text),
                   note.images && note.images.length > 0
-                    ? h('div', { className: 'ic-note-images', 'aria-label': t('imageAlt') },
+                    ? h('div', { className: 'ic-note-images', role: 'group', 'aria-label': t('imageAlt') },
                         note.images.map(function (image) {
-                          return h(StoredImage, { key: image.id, image: image, t: t, onPreview: setPreviewImage });
+                          return h('div', { key: image.id, className: 'ic-saved-media ic-saved-media-image' },
+                            h(StoredImage, { image: image, t: t, onPreview: setPreviewImage }),
+                            renderMediaRemove(note, 'image', image));
                         }))
+                    : null,
+                  note.videos && note.videos.length > 0
+                    ? h('div', { className: 'ic-note-videos', role: 'group', 'aria-label': t('videoLabel') },
+                        note.videos.map(function (video) {
+                          return h('div', { key: video.id, className: 'ic-saved-media' },
+                            h(StoredVideo, { video: video, t: t }),
+                            renderMediaRemove(note, 'video', video));
+                        }))
+                    : null,
+                  note.audios && note.audios.length > 0
+                    ? h('div', { className: 'ic-note-audios', role: 'group', 'aria-label': t('audioLabel') },
+                        note.audios.map(function (audio) {
+                          return h('div', { key: audio.id, className: 'ic-saved-media ic-saved-media-audio' },
+                            h(StoredAudio, { audio: audio, t: t }),
+                            renderMediaRemove(note, 'audio', audio));
+                        }))
+                    : null,
+                  removingMedia && removingMedia.noteId === note.id
+                    ? h('div', { className: 'ic-media-confirm', role: 'group', 'aria-label': t('attachmentRemoveConfirm') },
+                        h('span', { className: 'ic-media-confirm-text' }, t('attachmentRemovePrompt', { name: removingMedia.name })),
+                        h('button', {
+                          ref: confirmMediaRef, type: 'button', className: 'ic-link ic-danger',
+                          'aria-label': t('attachmentRemoveConfirmName', { name: removingMedia.name }),
+                          onClick: function () { void removeStoredAttachment(note.id, removingMedia.kind, removingMedia.id); },
+                        }, t('attachmentRemoveConfirm')),
+                        h('button', { type: 'button', className: 'ic-link', onClick: cancelMediaRemove }, t('cancelEdit')))
                     : null);
               });
 
@@ -2564,7 +3131,7 @@
                   h('span', null, t('autoExtract'))),
                   h('button', { type: 'button', className: 'ic-btn ic-btn-small', onClick: function () { if (fileRef.current) fileRef.current.click(); } }, t('import')),
                   h('button', { type: 'button', className: 'ic-btn ic-btn-small', onClick: exportBackup }, t('export')),
-                  input, imageInput)),
+                  input, imageInput, videoInput, audioInput)),
               h('section', { className: 'ic-composer', 'aria-label': t('title') },
                 h('textarea', {
                   ref: draftRef, value: draft, rows: 4,
@@ -2572,7 +3139,7 @@
                   onChange: function (event) { setDraft(event.target.value); },
                   onKeyDown: handleDraftKeyDown,
                 }),
-                renderPendingImages(),
+                renderPendingAttachments(),
                 renderVoicePanel(),
                 h('div', { className: 'ic-composer-footer' },
                   h('span', { className: 'ic-hint-stack' },
@@ -2584,11 +3151,26 @@
                       disabled: savingDraft || busy || pendingImages.length >= MAX_IMAGES_PER_NOTE,
                       title: t('addImagesTitle'), 'aria-label': t('addImages'),
                     }, h(ImageIcon), h('span', null, t('addImages'))),
+                    h('button', {
+                      type: 'button', className: 'ic-btn', onClick: openVideoPicker,
+                      disabled: savingDraft || busy || pendingVideos.length >= MAX_VIDEOS_PER_NOTE,
+                      title: t('addVideosTitle'), 'aria-label': t('addVideos'),
+                    }, h(VideoIcon), h('span', null, t('addVideos'))),
+                    h('button', {
+                      type: 'button', className: 'ic-btn', onClick: openAudioPicker,
+                      disabled: savingDraft || busy || pendingAudios.length >= MAX_AUDIOS_PER_NOTE,
+                      title: t('addAudiosTitle'), 'aria-label': t('addAudios'),
+                    }, h(MusicIcon), h('span', null, t('addAudios'))),
                     microphoneButton,
-                    h('button', { type: 'button', className: 'ic-btn ic-btn-primary', disabled: normalizeText(draft) === '' || busy || savingDraft, onClick: saveDraft }, savingDraft ? t('imageSaving') : t('save'))))),
+                    h('button', { type: 'button', className: 'ic-btn ic-btn-primary', disabled: normalizeText(draft) === '' || busy || savingDraft, onClick: saveDraft }, savingDraft ? t('attachmentSaving') : t('save'))))),
               banner ? h('div', { className: 'ic-message', 'data-tone': banner.tone, role: banner.tone === 'error' ? 'alert' : 'status' },
                 h('span', null, banner.text),
                 h('button', { type: 'button', className: 'ic-link', onClick: function () { setBanner(null); } }, t('close'))) : null,
+              cleanupIds.length > 0
+                ? h('div', { className: 'ic-message', 'data-tone': 'warning', role: 'status' },
+                    h('span', null, t('attachmentCleanupPending', { count: cleanupIds.length })),
+                    h('button', { type: 'button', className: 'ic-link', onClick: function () { void retryAttachmentCleanup(); } }, t('attachmentCleanupRetry')))
+                : null,
               h('div', { className: 'ic-toolbar', role: 'search' },
                 h('div', { className: 'ic-search' }, h(SearchIcon),
                   h('input', { type: 'search', value: query, placeholder: t('searchPlaceholder'), 'aria-label': t('searchPlaceholder'), onChange: function (event) { setQuery(event.target.value); } })),
@@ -2644,9 +3226,25 @@
           normalizeNote: normalizeNote,
           normalizeKeywords: normalizeKeywords,
           normalizeImages: normalizeImages,
+          normalizeVideos: normalizeVideos,
+          normalizeAudios: normalizeAudios,
+          normalizeMediaType: normalizeMediaType,
+          collectAttachmentIds: collectAttachmentIds,
           imageTypeSupported: imageTypeSupported,
+          videoTypeSupported: videoTypeSupported,
+          audioTypeSupported: audioTypeSupported,
           MAX_IMAGES_PER_NOTE: MAX_IMAGES_PER_NOTE,
           MAX_IMAGE_BYTES: MAX_IMAGE_BYTES,
+          MAX_VIDEOS_PER_NOTE: MAX_VIDEOS_PER_NOTE,
+          MAX_VIDEO_BYTES: MAX_VIDEO_BYTES,
+          MAX_AUDIOS_PER_NOTE: MAX_AUDIOS_PER_NOTE,
+          MAX_AUDIO_BYTES: MAX_AUDIO_BYTES,
+          VIDEO_TYPES: VIDEO_TYPES,
+          AUDIO_TYPES: AUDIO_TYPES,
+          NOTE_PALETTE: NOTE_PALETTE,
+          noteColorIndex: noteColorIndex,
+          noteAccent: noteAccent,
+          buildNoteAccentMap: buildNoteAccentMap,
           imageStorePut: imageStorePut,
           imageStoreGet: imageStoreGet,
           imageStoreDelete: imageStoreDelete,

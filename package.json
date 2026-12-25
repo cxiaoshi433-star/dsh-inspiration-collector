@@ -1,7 +1,7 @@
 {
   "name": "dsh-inspiration-collector",
-  "version": "1.3.0",
-  "description": "A local-first inspiration inbox for DeepSeek Harness: capture by keyboard or voice, attach local images, get automatic theme and keywords, switch vertical or horizontal layouts, and keep a chronological timeline.",
+  "version": "1.4.0",
+  "description": "A local-first inspiration inbox for DeepSeek Harness: capture by keyboard or voice, attach local images, videos and music, get automatic theme and keywords, switch vertical or horizontal layouts, and keep a chronological timeline.",
   "license": "MIT",
   "author": "Inspiration Collector contributors",
   "homepage": "https://github.com/cxiaoshi433-star/dsh-inspiration-collector#readme",
