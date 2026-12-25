@@ -11,6 +11,7 @@ GitHub repository: <https://github.com/cxiaoshi433-star/dsh-inspiration-collecto
 - **Type a note** — a multiline composer. On Windows, hold `Ctrl` and press `Enter` to save, or just click **Save note**.
 - **Speak it, check it, then save** — uses DSH's built-in Voice input service, selecting only the on-device `sensevoice-local` provider. The transcript lands in the editable composer; nothing is saved until you confirm.
 - **No recording files** — audio is held in memory only for the current transcription. It is never written as a file or attached to a note.
+- **Local images** — press **Add images** in the composer to attach up to 4 images per note: JPEG, PNG, WebP, GIF, AVIF or BMP, up to 12 MB each. Images are stored only in local IndexedDB; they are never sent to DeepSeek and never used for keyword extraction or search. Cards show thumbnails; click one to enlarge it. Remove images before saving, or delete the note to remove its images too. Images must be saved together with a sentence of note text.
 - **Automatic extraction** — after a note is saved, DeepSeek extracts one theme word or short phrase (about 2–8 Chinese characters) and 0–5 supporting keywords in the background. The count follows the note's length and information density: up to 2 for very short notes, up to 3 for short ones, up to 4 for medium ones, and up to 5 for long ones. It never pads with filler.
 - **Clear visual hierarchy** — the theme gets a large, primary-colour heading; supporting keywords appear beneath it as low-contrast chips; the original note follows. Clicking a keyword searches for it.
 - **Still a timeline** — notes remain in reverse-chronological order. Keywords are not folders or groups and never change the order; they are displayed and searchable.
@@ -59,9 +60,9 @@ Automatic extraction uses DSH's configured model service and your current defaul
 ## Use
 
 1. Click **Inspiration collector** in the left sidebar.
-2. Type in the composer, or click **Voice to text**, speak, and click **Stop and transcribe**. Edit the transcript if needed.
+2. Type in the composer, or click **Voice to text**, speak, and click **Stop and transcribe**. Edit the transcript if needed. To add pictures, press **Add images** (you can select several), review the thumbnails, then save. Each picture needs a sentence of note text.
 3. Click **Save note**, or on Windows **hold Ctrl and press Enter**. There is no `⌘` hint on Windows. The original note appears immediately; keywords arrive a moment later. Old notes are backfilled automatically.
-4. The card shows a large primary-colour theme word and keyword chips. Clicking a chip searches for that word. Search also matches the note and theme.
+4. The card shows a large primary-colour theme word and keyword chips. Clicking a chip searches for that word. Search also matches the note and theme. Thumbnails under the note open a larger preview; press `Esc` or click outside the picture to close it.
 5. Top right of each note: **Edit keywords**, **Edit**, **Delete**. Keyword editing accepts theme and supporting keywords separated by commas, Chinese enumeration marks or newlines (up to 5). Empty keywords may be saved. Delete needs a second click on **Confirm delete**.
 6. After manually editing keywords, changing the note shows "keywords may be out of date" with **Extract again** and **Keep my keywords**. Unedited keywords refresh automatically after a text edit.
 7. The **Auto keywords** switch is in the top-right header. **Export backup** / **Import backup** are also there.
@@ -69,11 +70,14 @@ Automatic extraction uses DSH's configured model service and your current defaul
 ## Where the data lives
 
 - Notes live in the current DSH desktop app origin's `localStorage`, still under `dsh.inspiration-collector.v1`; the internal schema is now version 2 and old records get the new fields on load.
-- Each note stores its original text, timestamps, `theme`, `keywords`, `keywordsManual`, `keywordsStale`, `keywordsState`, and `keywordsError`. Records from the previous version only have text and timestamps and receive defaults.
+- Each note stores its original text, timestamps, `theme`, `keywords`, `keywordsManual`, `keywordsStale`, `keywordsState`, `keywordsError`, and `images` metadata (id, file name, type, size) for local pictures. Records from the previous version only have text and timestamps and receive defaults.
 - The auto-extraction switch is stored as `autoExtract` in the same local object.
+- Image blobs live separately in the current DSH origin's IndexedDB: database `dsh-inspiration-collector.images.v1`, object store `images`. `localStorage` holds only metadata, not image bytes. Images never enter automatic-extraction requests to DeepSeek; keywords still come only from text.
 - The legacy source stays under `dsh.inspiration-wall.v1` and is never modified; its raw snapshot is under `dsh.inspiration-collector.legacy-backup.v1`.
 - Audio never appears in those locations, in Downloads, or in the Git repository. Extraction requests never include audio.
-- **Important:** clearing DSH app data, resetting the profile, or removing the environment can make local notes unavailable. This version has no account, cloud sync, or automatic backup. Export a JSON backup regularly. Exports contain real thoughts — keep them safe and out of Git. The export omits audio and the legacy snapshot. Imports require a JSON object with `app` and `notes` from this collector or the legacy Inspiration Wall. Imported notes without keyword fields are backfilled when Auto keywords is on.
+- **Important:** clearing DSH app data, resetting the profile, or removing the environment can make local notes and images unavailable. This version has no account, cloud sync, or automatic backup. Export a JSON backup regularly. Exports contain real thoughts — keep them safe and out of Git.
+- The JSON backup contains note text, theme and keywords but **not image files**. It omits audio, images and the legacy snapshot. Import accepts JSON objects with `app` and `notes` from this collector or the legacy Inspiration Wall. Imported notes without keyword fields are backfilled when Auto keywords is on; when an import updates an existing note with the same id, its text updates but this computer's existing images are kept. A JSON backup cannot restore images on another computer or after clearing local data.
+- Deleting a note asks the plugin to delete its image blobs too. A failed cleanup can leave orphaned blobs in the local image database.
 
 ## Compatibility and limits
 
@@ -84,6 +88,7 @@ Automatic extraction uses DSH's configured model service and your current defaul
 - Voice uses DSH's experimental `remote.speech`; keyword extraction uses DSH's `llm` service and the current DeepSeek default. These interfaces may need adaptation after DSH upgrades. If they fail, typing, timeline, search, export and import still work independently.
 - Keyword extraction is a short text-labelling task and does not guarantee ideal wording. When the model is unavailable, timed out, out of quota or signed out, the card shows the reason and a retry action.
 - Search is literal, case-insensitive substring matching over the note, theme and keywords. It is not semantic and does not find homophones or misspellings.
+- Images can only be removed before saving; after saving, delete the whole note to remove its pictures. Drag-and-drop, paste-to-attach, image-only notes, image backup export and cross-device sync are not supported yet.
 - While Auto keywords is on, DeepSeek reads the full text of notes you save or edit. To avoid sending a particular note, turn off Auto keywords before saving it, or just type and use manual search.
 - This is a local DSH plugin, not a standalone website or cloud service.
 
@@ -119,9 +124,11 @@ node scripts/test.mjs
 
 ## Status
 
-Version `1.1.1` fixes how the client Remote extraction namespace is injected; it keeps automatic theme/keyword extraction, manual edits, stale protection and the Auto keywords switch.
+Version `1.2.0` builds on the 1.1.1 client Remote injection fix and adds local image attachments with a preview.
 
 - Static checks and unit tests pass. The real Host DeepSeek call returned valid JSON. The two original legacy notes keep their original timestamps.
+- After the 1.1.1 fix was loaded in the real DSH app, the client diagnostic read `mounted=true, service=true` and all four existing notes became `keywordsState="ready"` with a theme and keywords. Their text and `updatedAt` stayed the same, and the old key and backup remained intact.
+- The image path passed a fake-IndexedDB blob put/get/delete test and a React DOM smoke test (add, remove a pending image, save, show thumbnails, enlarge, close with Escape, delete a note and clean up its image). Mouse clicks/screenshots in the real DSH window and actual visual appearance were not exercised by this agent.
 - DSH's `main` and `sidebar.panellist` slots report `inspiration-collector` active.
 - Voice reuses the previous verification: local SenseVoice transcribed 9.05 seconds of synthetic Chinese audio correctly. Real microphone permission and browser capture were not exercised by this agent.
 - Mouse clicks/screenshots of the desktop UI and macOS/Linux were not exercised by this agent.

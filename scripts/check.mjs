@@ -41,7 +41,9 @@ assert.ok(!client.includes('@deepseek-ai/dsh-client-ui-primitives'), 'does not i
 assert.ok(!/require\(['"]@deepseek-ai\//.test(client), 'no Harness Client packages are imported as modules');
 assert.ok(!/localStorage\.setItem\([^\n]*(audio|recording|pcm|wav)/i.test(client), 'does not persist audio blobs');
 assert.ok(client.includes('remote.speech'), 'uses the official speech Remote');
-assert.ok(client.includes('store.add(draft)'), 'has a manual save path');
+assert.ok(client.includes('store.add(draft, undefined, metadata)'), 'has a manual save path with optional local images');
+assert.ok(client.includes('imageStorePut(') && client.includes('imageStoreGet(') && client.includes('imageStoreDelete('), 'stores image blobs in the local image database');
+assert.ok(client.includes('imageSomeIgnored') && client.includes('addImagesTitle'), 'explains image limits and local-only storage');
 assert.ok(client.includes('sensevoice-local'), 'selects the local SenseVoice provider');
 assert.ok(client.includes('inspirationCollector/extract'), 'mounts the keyword extraction Remote');
 assert.ok(client.includes('autoExtract'), 'has the automatic extraction switch');

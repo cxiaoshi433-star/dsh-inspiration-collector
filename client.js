@@ -64,8 +64,8 @@
         voiceErrorTimeout: '转写超时，请再试一次或直接打字。',
         voiceErrorUnavailable: '本地语音服务暂时不可用，请再试一次或直接打字。',
         autoExtract: '自动提炼',
-        autoExtractHintOn: '自动提炼已开启：保存后的笔记文字会发给 DeepSeek，只发送文字。',
-        autoExtractHintOff: '自动提炼已关闭：原文不会发给 DeepSeek。',
+        autoExtractHintOn: '自动提炼已开启：只把笔记文字发给 DeepSeek；图片只存本机，不会发送。',
+        autoExtractHintOff: '自动提炼已关闭：原文不会发给 DeepSeek；图片只存本机。',
         autoExtractTurnedOn: '自动提炼已开启，会为待提炼的笔记补上关键词。',
         autoExtractTurnedOff: '自动提炼已关闭，原文不再发给 DeepSeek。',
         keywordsPending: '正在提炼关键词…',
@@ -90,6 +90,20 @@
         keywordsRetry: '重试',
         keywordsStale: '原文已改，这些关键词可能过期了。',
         keywordsKeep: '保留我的关键词',
+        addImages: '添加图片',
+        addImagesTitle: '每条笔记最多 4 张图片，只保存在本机',
+        imageNeedsText: '图片会随笔记文字一起保存，请先写一句再点「记下」。',
+        imageSomeIgnored: '有 {count} 个文件未添加：仅支持 JPEG、PNG、WebP、GIF、AVIF、BMP，单张不超过 12 MB，每条笔记最多 4 张。',
+        imageSaveFailed: '图片没有保存到本机，请再试一次。',
+        imageSaving: '正在保存图片…',
+        imageLoading: '正在载入图片…',
+        imagePendingLabel: '待保存的图片',
+        imageRemove: '移除图片 {name}',
+        imageOpen: '查看图片 {name}',
+        imageAlt: '笔记图片',
+        imageUnavailable: '图片暂时无法显示',
+        imageUnavailableShort: '图片不可用',
+        imageViewerLabel: '图片预览：{name}',
         searchPlaceholder: '搜索原文或关键词',
         dateLabel: '按日期筛选',
         clearDate: '清除日期',
@@ -170,8 +184,8 @@
         voiceErrorTimeout: 'Transcription timed out. Try again or type instead.',
         voiceErrorUnavailable: 'The local speech service is temporarily unavailable. Try again or type instead.',
         autoExtract: 'Auto keywords',
-        autoExtractHintOn: 'Auto keywords is on: saved note text is sent to DeepSeek for extraction. Text only.',
-        autoExtractHintOff: 'Auto keywords is off: note text is not sent to DeepSeek.',
+        autoExtractHintOn: 'Auto keywords is on: only note text is sent to DeepSeek. Images stay on this computer and are never sent.',
+        autoExtractHintOff: 'Auto keywords is off: note text is not sent to DeepSeek. Images stay on this computer.',
         autoExtractTurnedOn: 'Auto keywords is on. Pending notes will get keywords.',
         autoExtractTurnedOff: 'Auto keywords is off. Note text is no longer sent to DeepSeek.',
         keywordsPending: 'Extracting keywords…',
@@ -196,6 +210,20 @@
         keywordsRetry: 'Retry',
         keywordsStale: 'The note text changed, so these keywords may be out of date.',
         keywordsKeep: 'Keep my keywords',
+        addImages: 'Add images',
+        addImagesTitle: 'Up to 4 images per note, stored on this computer only',
+        imageNeedsText: 'Images are saved together with the note text. Add a sentence, then save.',
+        imageSomeIgnored: 'Some files were not added: use JPEG, PNG, WebP, GIF, AVIF or BMP, up to 12 MB each and at most 4 images per note.',
+        imageSaveFailed: 'The images were not saved on this computer. Try again.',
+        imageSaving: 'Saving images…',
+        imageLoading: 'Loading image…',
+        imagePendingLabel: 'Images waiting to be saved',
+        imageRemove: 'Remove image {name}',
+        imageOpen: 'View image {name}',
+        imageAlt: 'Note image',
+        imageUnavailable: 'This image cannot be displayed right now',
+        imageUnavailableShort: 'Image unavailable',
+        imageViewerLabel: 'Image preview: {name}',
         searchPlaceholder: 'Search notes or keywords',
         dateLabel: 'Filter by date',
         clearDate: 'Clear date',
@@ -294,6 +322,126 @@
         return Number.isFinite(number) && number > 0 ? number : null;
       }
 
+      const MAX_IMAGES_PER_NOTE = 4;
+      const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
+      const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/bmp'];
+      const IMAGE_DB_NAME = 'dsh-inspiration-collector.images.v1';
+      const IMAGE_STORE_NAME = 'images';
+
+      function newImageId(now) {
+        return 'i' + now.toString(36) + Math.random().toString(36).slice(2, 9);
+      }
+
+      function imageTypeSupported(type) {
+        return IMAGE_TYPES.indexOf(String(type || '').toLowerCase()) !== -1;
+      }
+
+      function normalizeImages(value) {
+        if (!Array.isArray(value)) return [];
+        const out = [];
+        const seen = new Set();
+        for (const raw of value) {
+          if (!raw || typeof raw !== 'object') continue;
+          const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+          const type = typeof raw.type === 'string' ? raw.type.toLowerCase() : '';
+          const size = Number(raw.size);
+          if (id === '' || id.length > 120 || seen.has(id) || !imageTypeSupported(type)) continue;
+          if (!Number.isFinite(size) || size <= 0 || size > MAX_IMAGE_BYTES) continue;
+          seen.add(id);
+          out.push({
+            id: id,
+            name: typeof raw.name === 'string' && raw.name.trim() !== '' ? raw.name.trim().slice(0, 120) : 'image',
+            type: type,
+            size: size,
+          });
+          if (out.length >= MAX_IMAGES_PER_NOTE) break;
+        }
+        return out;
+      }
+
+      let imageDatabasePromise = null;
+      function openImageDatabase() {
+        if (typeof indexedDB === 'undefined') return Promise.reject(new Error('IndexedDB is unavailable'));
+        if (imageDatabasePromise === null) {
+          imageDatabasePromise = new Promise(function (resolve, reject) {
+            let request;
+            try {
+              request = indexedDB.open(IMAGE_DB_NAME, 1);
+            } catch (error) {
+              reject(error);
+              return;
+            }
+            request.onupgradeneeded = function () {
+              const db = request.result;
+              if (!db.objectStoreNames.contains(IMAGE_STORE_NAME)) db.createObjectStore(IMAGE_STORE_NAME);
+            };
+            request.onsuccess = function () {
+              const db = request.result;
+              db.onversionchange = function () {
+                try { db.close(); } catch (_error) {}
+                imageDatabasePromise = null;
+              };
+              resolve(db);
+            };
+            request.onerror = function () { reject(request.error || new Error('Could not open the image database')); };
+            request.onblocked = function () { reject(new Error('The image database is blocked')); };
+          });
+          imageDatabasePromise.catch(function () { imageDatabasePromise = null; });
+        }
+        return imageDatabasePromise;
+      }
+
+      async function imageStorePut(id, record) {
+        const db = await openImageDatabase();
+        return new Promise(function (resolve, reject) {
+          let transaction;
+          try {
+            transaction = db.transaction(IMAGE_STORE_NAME, 'readwrite');
+            transaction.objectStore(IMAGE_STORE_NAME).put(record, id);
+          } catch (error) {
+            reject(error);
+            return;
+          }
+          transaction.oncomplete = function () { resolve(); };
+          transaction.onerror = function () { reject(transaction.error || new Error('Could not write the image')); };
+          transaction.onabort = function () { reject(transaction.error || new Error('The image write was aborted')); };
+        });
+      }
+
+      async function imageStoreGet(id) {
+        const db = await openImageDatabase();
+        return new Promise(function (resolve, reject) {
+          let request;
+          try {
+            request = db.transaction(IMAGE_STORE_NAME, 'readonly').objectStore(IMAGE_STORE_NAME).get(id);
+          } catch (error) {
+            reject(error);
+            return;
+          }
+          request.onsuccess = function () { resolve(request.result || null); };
+          request.onerror = function () { reject(request.error || new Error('Could not read the image')); };
+        });
+      }
+
+      async function imageStoreDelete(ids) {
+        if (!Array.isArray(ids) || ids.length === 0) return;
+        const db = await openImageDatabase();
+        return new Promise(function (resolve, reject) {
+          let transaction;
+          try {
+            transaction = db.transaction(IMAGE_STORE_NAME, 'readwrite');
+            const store = transaction.objectStore(IMAGE_STORE_NAME);
+            for (const id of ids) store.delete(id);
+          } catch (error) {
+            reject(error);
+            return;
+          }
+          transaction.oncomplete = function () { resolve(); };
+          transaction.onerror = function () { reject(transaction.error || new Error('Could not delete the image')); };
+          transaction.onabort = function () { reject(transaction.error || new Error('The image delete was aborted')); };
+        });
+      }
+
       function normalizePhrase(value, maxLength) {
         if (typeof value !== 'string') return '';
         let text = value.replace(/\s+/g, ' ').trim();
@@ -344,6 +492,7 @@
           : 'n' + createdAt.toString(36) + '-' + hashString(text);
         const theme = normalizePhrase(raw.theme, 16);
         const keywords = normalizeKeywords(raw.keywords, theme, 5);
+        const images = normalizeImages(raw.images);
         const manual = raw.keywordsManual === true;
         let state = raw.keywordsState === 'ready' || raw.keywordsState === 'error'
           ? raw.keywordsState
@@ -364,6 +513,7 @@
           keywordsStale: manual && raw.keywordsStale === true,
           keywordsState: state,
           keywordsError: error,
+          images: images,
         };
       }
 
@@ -506,12 +656,13 @@
             migrationConsumed = true;
             return initialMigrationCount;
           },
-          add: function (text, at) {
+          add: function (text, at, images) {
             const value = normalizeText(text);
             if (!value) return { ok: false, error: 'empty' };
             const createdAt = typeof at === 'number' && Number.isFinite(at) ? at : now();
             const note = Object.assign(defaultKeywordFields(), {
               id: newId(createdAt), text: value, createdAt: createdAt, updatedAt: createdAt,
+              images: normalizeImages(images),
             });
             return commit(snapshotState({ notes: sortNotes(state.notes.concat(note)) }));
           },
@@ -630,9 +781,10 @@
             let updated = 0;
             let conflicts = 0;
             for (const item of parsed.notes) {
-              const note = normalizeNote(item);
+              let note = normalizeNote(item);
               if (note === null) continue;
               const existing = byId.get(note.id);
+              note = Object.assign({}, note, { images: existing ? existing.images : [] });
               if (existing === undefined) {
                 byId.set(note.id, note);
                 added += 1;
@@ -993,8 +1145,29 @@
         '.ic-empty-title{margin:0;font-size:15px;font-weight:600;color:var(--dsw-alias-label-primary)}',
         '.ic-empty-body{margin:0;font-size:13px;line-height:1.6;color:var(--dsw-alias-label-secondary)}',
         '.ic-file{display:none}',
+        '.ic-pending-images{display:flex;flex-wrap:wrap;gap:8px;padding:0 2px 10px}',
+        '.ic-pending-image{position:relative;width:88px;height:88px;overflow:hidden;border:1px solid var(--dsw-alias-border-l1);border-radius:11px;background:var(--dsw-alias-bg-layer-2)}',
+        '.ic-pending-image img{display:block;width:100%;height:100%;object-fit:cover}',
+        '.ic-pending-remove{position:absolute;top:4px;right:4px;display:grid;place-items:center;width:23px;height:23px;padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:50%;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:16px;line-height:1;cursor:pointer}',
+        '.ic-pending-remove:disabled{opacity:.45;cursor:default}',
+        '.ic-composer-hint-note{display:block;padding:0 2px 7px;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-tertiary)}',
+        '.ic-note-images{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px;padding-top:11px;border-top:1px solid var(--dsw-alias-border-l1)}',
+        '.ic-note-image{display:block;box-sizing:border-box;width:112px;height:112px;padding:0;overflow:hidden;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-tertiary);font:inherit;cursor:pointer;transition:border-color .14s ease}',
+        '.ic-note-image:hover{border-color:var(--dsw-alias-brand-primary)}',
+        '.ic-note-image img{display:block;width:100%;height:100%;object-fit:cover}',
+        '.ic-note-image:focus-visible,.ic-pending-remove:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
+        '.ic-note-image-missing,.ic-note-image-loading{display:grid;place-items:center;padding:8px;text-align:center;font-size:12px;line-height:1.5;cursor:default}',
+        '.ic-note-image-loading{background:linear-gradient(110deg,var(--dsw-alias-bg-layer-2) 35%,var(--dsw-alias-bg-layer-1) 50%,var(--dsw-alias-bg-layer-2) 65%);background-size:220% 100%;animation:ic-image-shimmer 1.4s linear infinite}',
+        '@keyframes ic-image-shimmer{0%{background-position:100% 0}100%{background-position:-100% 0}}',
+        '.ic-image-lightbox{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:color-mix(in srgb,var(--dsw-alias-bg-base) 84%,transparent);backdrop-filter:blur(5px)}',
+        '.ic-image-lightbox-panel{display:flex;flex-direction:column;gap:10px;max-width:min(92vw,1200px);max-height:92vh}',
+        '.ic-image-lightbox-img{display:block;max-width:min(92vw,1200px);max-height:80vh;object-fit:contain;border-radius:12px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 18px 60px color-mix(in srgb,var(--dsw-alias-label-primary) 18%,transparent)}',
+        '.ic-image-lightbox-empty{display:grid;place-items:center;width:min(70vw,480px);height:240px;border:1px dashed var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:13px}',
+        '.ic-image-lightbox-bar{display:flex;align-items:center;justify-content:space-between;gap:14px;min-width:0;padding:0 2px;color:var(--dsw-alias-label-secondary);font-size:12px}',
+        '.ic-image-lightbox-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
         '@media (max-width:640px){.ic-shell{padding:24px 16px 56px}.ic-header{flex-direction:column;gap:14px}.ic-header-actions{justify-content:flex-start}.ic-title{font-size:22px}.ic-btn{min-height:38px}.ic-composer{padding:12px 13px 11px}.ic-search{flex-basis:100%}.ic-date-box{margin-left:auto}.ic-note{padding:14px 14px 13px}.ic-note-top{flex-direction:column}.ic-note-side{flex-direction:row;align-items:center;justify-content:space-between;width:100%;flex-wrap:wrap}.ic-theme{font-size:19px}.ic-switch{min-height:36px}}',
-        '@media (prefers-reduced-motion:reduce){.ic-dot[data-pulse="true"],.ic-progress>span[data-indeterminate="true"]{animation:none}.ic-progress>span[data-indeterminate="true"]{width:100%;opacity:.45}.ic-btn{transition:none}}',
+        '@media (max-width:640px){.ic-note-image{width:96px;height:96px}.ic-image-lightbox{padding:12px}.ic-pending-image{width:78px;height:78px}}',
+        '@media (prefers-reduced-motion:reduce){.ic-dot[data-pulse="true"],.ic-progress>span[data-indeterminate="true"],.ic-note-image-loading{animation:none}.ic-progress>span[data-indeterminate="true"]{width:100%;opacity:.45}.ic-btn,.ic-note-image{transition:none}}',
       ].join('\n');
 
       function Icon(props) {
@@ -1015,6 +1188,85 @@
       function StopIcon() {
         return h('svg', { viewBox: '0 0 20 20', width: 14, height: 14, fill: 'currentColor', 'aria-hidden': true, focusable: 'false' },
           h('rect', { x: 4.5, y: 4.5, width: 11, height: 11, rx: 2 }));
+      }
+
+      function ImageIcon(props) {
+        const size = props.size || 16;
+        return h('svg', { viewBox: '0 0 20 20', width: size, height: size, fill: 'none', 'aria-hidden': true, focusable: 'false' },
+          h('rect', { x: 2.5, y: 3.5, width: 15, height: 13, rx: 2.5, stroke: 'currentColor', strokeWidth: 1.5 }),
+          h('circle', { cx: 7, cy: 8, r: 1.3, fill: 'currentColor' }),
+          h('path', { d: 'm4.5 14.2 4-4 2.7 2.7 1.9-1.9 2.6 2.6', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }));
+      }
+
+      function useStoredImageUrl(imageId) {
+        const [loaded, setLoaded] = useState({ url: null, missing: false });
+        useEffect(function () {
+          let cancelled = false;
+          let objectUrl = null;
+          setLoaded({ url: null, missing: false });
+          imageStoreGet(imageId).then(function (record) {
+            if (cancelled) return;
+            if (!record || !record.blob) {
+              setLoaded({ url: null, missing: true });
+              return;
+            }
+            objectUrl = URL.createObjectURL(record.blob);
+            setLoaded({ url: objectUrl, missing: false });
+          }, function () {
+            if (!cancelled) setLoaded({ url: null, missing: true });
+          });
+          return function () {
+            cancelled = true;
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+          };
+        }, [imageId]);
+        return loaded;
+      }
+
+      function StoredImage(props) {
+        const image = props.image;
+        const t = props.t;
+        const loaded = useStoredImageUrl(image.id);
+        if (loaded.missing) {
+          return h('div', { className: 'ic-note-image ic-note-image-missing', role: 'img', 'aria-label': t('imageUnavailable') },
+            h('span', null, t('imageUnavailableShort')));
+        }
+        if (!loaded.url) return h('div', { className: 'ic-note-image ic-note-image-loading', 'aria-hidden': true });
+        return h('button', {
+          type: 'button', className: 'ic-note-image', title: t('imageOpen', { name: image.name }),
+          'aria-label': t('imageOpen', { name: image.name }),
+          onClick: function () { props.onPreview(image); },
+        }, h('img', { src: loaded.url, alt: image.name || t('imageAlt'), loading: 'lazy' }));
+      }
+
+      function ImageLightbox(props) {
+        const t = props.t;
+        const image = props.image;
+        const loaded = useStoredImageUrl(image.id);
+        const closeRef = useRef(null);
+        useEffect(function () {
+          if (closeRef.current) closeRef.current.focus();
+          function handleKey(event) {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              props.onClose();
+            }
+          }
+          window.addEventListener('keydown', handleKey);
+          return function () { window.removeEventListener('keydown', handleKey); };
+        }, [props.onClose]);
+        return h('div', {
+          className: 'ic-image-lightbox', role: 'dialog', 'aria-modal': 'true',
+          'aria-label': t('imageViewerLabel', { name: image.name }),
+          onClick: function (event) { if (event.target === event.currentTarget) props.onClose(); },
+        },
+          h('div', { className: 'ic-image-lightbox-panel' },
+            loaded.url
+              ? h('img', { className: 'ic-image-lightbox-img', src: loaded.url, alt: image.name || t('imageAlt') })
+              : h('div', { className: 'ic-image-lightbox-empty', role: 'status' }, loaded.missing ? t('imageUnavailable') : t('imageLoading')),
+            h('div', { className: 'ic-image-lightbox-bar' },
+              h('span', { className: 'ic-image-lightbox-name' }, image.name),
+              h('button', { ref: closeRef, type: 'button', className: 'ic-btn ic-btn-small', onClick: props.onClose }, t('close')))));
       }
 
       function SearchIcon() {
@@ -1269,8 +1521,12 @@
           const [elapsed, setElapsed] = useState(0);
           const [voiceMsg, setVoiceMsg] = useState(null);
           const [speechInfo, setSpeechInfo] = useState({ available: false, catalog: null, loading: false });
+          const [pendingImages, setPendingImages] = useState([]);
+          const [savingDraft, setSavingDraft] = useState(false);
+          const [previewImage, setPreviewImage] = useState(null);
           const draftRef = useRef(null);
           const fileRef = useRef(null);
+          const imageInputRef = useRef(null);
           const editBoxRef = useRef(null);
           const themeInputRef = useRef(null);
           const confirmDeleteRef = useRef(null);
@@ -1281,6 +1537,9 @@
           const mountedRef = useRef(true);
           const finishRef = useRef(null);
           const failRef = useRef(null);
+          const savingDraftRef = useRef(false);
+          const pendingImagesRef = useRef(pendingImages);
+          pendingImagesRef.current = pendingImages;
           const t = typeof props.t === 'function'
             ? props.t
             : (key, vars) => formatMessage((zh[key] || en[key] || key), vars);
@@ -1288,6 +1547,16 @@
           const flash = useCallback(function (text, tone) {
             setBanner({ text: text, tone: tone || 'info', seq: Math.random() });
           }, []);
+
+          useEffect(function () {
+            return function () {
+              for (const image of pendingImagesRef.current) {
+                try { URL.revokeObjectURL(image.url); } catch (_error) {}
+              }
+            };
+          }, []);
+
+          const closePreview = useCallback(function () { setPreviewImage(null); }, []);
 
           useEffect(function () {
             if (banner === null) return undefined;
@@ -1359,17 +1628,100 @@
             return true;
           }, [t]);
 
-          const saveDraft = useCallback(function () {
+          function addImageFiles(files) {
+            if (savingDraftRef.current || !Array.isArray(files) || files.length === 0) return;
+            const valid = files.filter(function (file) {
+              return imageTypeSupported(file.type) && Number(file.size) > 0 && Number(file.size) <= MAX_IMAGE_BYTES;
+            });
+            const room = Math.max(0, MAX_IMAGES_PER_NOTE - pendingImages.length);
+            const chosen = valid.slice(0, room);
+            const ignored = files.length - chosen.length;
+            if (chosen.length === 0) {
+              if (ignored > 0) flash(t('imageSomeIgnored', { count: ignored }), 'warning');
+              return;
+            }
+            const now = Date.now();
+            const items = chosen.map(function (file) {
+              const type = String(file.type).toLowerCase();
+              return {
+                id: newImageId(now), name: (file.name || 'image').slice(0, 120), type: type,
+                size: file.size, blob: file, url: URL.createObjectURL(file),
+              };
+            });
+            setPendingImages(function (previous) { return previous.concat(items); });
+            if (ignored > 0) flash(t('imageSomeIgnored', { count: ignored }), 'warning');
+          }
+
+          function handleImagePick(event) {
+            const input = event.target;
+            const files = Array.from(input.files || []);
+            input.value = '';
+            addImageFiles(files);
+          }
+
+          function removePendingImage(id) {
+            if (savingDraftRef.current) return;
+            const target = pendingImages.find(function (image) { return image.id === id; });
+            if (!target) return;
+            try { URL.revokeObjectURL(target.url); } catch (_error) {}
+            setPendingImages(function (previous) { return previous.filter(function (image) { return image.id !== id; }); });
+          }
+
+          function openImagePicker() {
+            if (!savingDraftRef.current && imageInputRef.current) imageInputRef.current.click();
+          }
+
+          function releasePendingImages(images) {
+            for (const image of images) {
+              try { URL.revokeObjectURL(image.url); } catch (_error) {}
+            }
+          }
+
+          const saveDraft = useCallback(async function () {
             if (phase === 'recording' || phase === 'transcribing' || phase === 'requesting' || phase === 'preparing') return;
+            if (savingDraftRef.current) return;
             if (normalizeText(draft) === '') return;
-            const result = store.add(draft);
-            if (!flashStorageError(result)) {
+            const images = pendingImages.slice();
+            const metadata = images.map(function (image) {
+              return { id: image.id, name: image.name, type: image.type, size: image.size };
+            });
+            savingDraftRef.current = true;
+            setSavingDraft(true);
+            const storedIds = [];
+            try {
+              try {
+                for (const image of images) {
+                  await imageStorePut(image.id, {
+                    id: image.id, name: image.name, type: image.type, size: image.size,
+                    blob: image.blob, createdAt: Date.now(),
+                  });
+                  storedIds.push(image.id);
+                }
+              } catch (_error) {
+                for (const id of storedIds) {
+                  try { await imageStoreDelete([id]); } catch (_ignored) {}
+                }
+                flash(t('imageSaveFailed'), 'error');
+                return;
+              }
+              const result = store.add(draft, undefined, metadata);
+              if (flashStorageError(result)) {
+                if (storedIds.length > 0) {
+                  try { await imageStoreDelete(storedIds); } catch (_ignored) {}
+                }
+                return;
+              }
+              releasePendingImages(images);
+              setPendingImages([]);
               setDraft('');
               setVoiceMsg(null);
               flash(t('saved'), 'success');
               if (draftRef.current) draftRef.current.focus();
+            } finally {
+              savingDraftRef.current = false;
+              setSavingDraft(false);
             }
-          }, [draft, flash, flashStorageError, phase, store, t]);
+          }, [draft, flash, flashStorageError, pendingImages, phase, store, t]);
 
           const finishRecording = useCallback(async function (hitLimit) {
             const active = activeRef.current;
@@ -1779,8 +2131,11 @@
           function deleteNote(id) {
             const index = filtered.findIndex(function (note) { return note.id === id; });
             const neighbor = index >= 0 ? (filtered[index + 1] || filtered[index - 1]) : null;
+            const imageIds = index >= 0 && filtered[index].images ? filtered[index].images.map(function (image) { return image.id; }) : [];
             const result = store.remove(id);
             if (!flashStorageError(result)) {
+              if (imageIds.length > 0) void imageStoreDelete(imageIds).catch(function () {});
+              if (previewImage && imageIds.indexOf(previewImage.id) !== -1) setPreviewImage(null);
               setDeletingId(null);
               if (editingId === id) {
                 setEditingId(null);
@@ -1950,6 +2305,27 @@
           }, phase === 'recording' ? h(StopIcon) : h(MicrophoneIcon), h('span', null, micLabel));
 
           const input = h('input', { ref: fileRef, className: 'ic-file', type: 'file', accept: 'application/json,.json', onChange: importFile, tabIndex: -1, 'aria-hidden': true });
+          const imageInput = h('input', {
+            ref: imageInputRef, className: 'ic-file', type: 'file', accept: IMAGE_TYPES.join(','),
+            multiple: true, onChange: handleImagePick, tabIndex: -1, 'aria-hidden': true,
+          });
+
+          function renderPendingImages() {
+            if (pendingImages.length === 0) return null;
+            return [
+              h('div', { key: 'images-hint', className: 'ic-composer-hint-note' }, t(normalizeText(draft) === '' ? 'imageNeedsText' : 'addImagesTitle')),
+              h('div', { key: 'images', className: 'ic-pending-images', role: 'group', 'aria-label': t('imagePendingLabel') },
+                pendingImages.map(function (image) {
+                  return h('div', { key: image.id, className: 'ic-pending-image' },
+                    h('img', { src: image.url, alt: image.name || t('imageAlt') }),
+                    h('button', {
+                      type: 'button', className: 'ic-pending-remove', disabled: savingDraft,
+                      'aria-label': t('imageRemove', { name: image.name }), title: t('imageRemove', { name: image.name }),
+                      onClick: function () { removePendingImage(image.id); },
+                    }, '×'));
+                })),
+            ];
+          }
 
           function renderKeywordEditor(note) {
             return h('div', { className: 'ic-kw-editor' },
@@ -2071,7 +2447,13 @@
                         h('div', { className: 'ic-edit-footer' },
                           h('button', { type: 'button', className: 'ic-link', onClick: cancelEdit }, t('cancelEdit')),
                           h('button', { type: 'button', className: 'ic-btn ic-btn-small ic-btn-primary', disabled: normalizeText(editText) === '', onClick: function () { saveEdit(note.id); } }, t('saveEdit'))))
-                    : h('p', { className: 'ic-note-text' }, note.text));
+                    : h('p', { className: 'ic-note-text' }, note.text),
+                  note.images && note.images.length > 0
+                    ? h('div', { className: 'ic-note-images', 'aria-label': t('imageAlt') },
+                        note.images.map(function (image) {
+                          return h(StoredImage, { key: image.id, image: image, t: t, onPreview: setPreviewImage });
+                        }))
+                    : null);
               });
 
           return h('div', { className: 'ic-root' },
@@ -2091,7 +2473,7 @@
                   h('span', null, t('autoExtract'))),
                   h('button', { type: 'button', className: 'ic-btn ic-btn-small', onClick: function () { if (fileRef.current) fileRef.current.click(); } }, t('import')),
                   h('button', { type: 'button', className: 'ic-btn ic-btn-small', onClick: exportBackup }, t('export')),
-                  input)),
+                  input, imageInput)),
               h('section', { className: 'ic-composer', 'aria-label': t('title') },
                 h('textarea', {
                   ref: draftRef, value: draft, rows: 4,
@@ -2099,14 +2481,20 @@
                   onChange: function (event) { setDraft(event.target.value); },
                   onKeyDown: handleDraftKeyDown,
                 }),
+                renderPendingImages(),
                 renderVoicePanel(),
                 h('div', { className: 'ic-composer-footer' },
                   h('span', { className: 'ic-hint-stack' },
                     h('span', { className: 'ic-hint' }, saveHint),
                     h('span', { className: 'ic-hint ic-ai-hint' }, t(autoExtract ? 'autoExtractHintOn' : 'autoExtractHintOff'))),
                   h('div', { className: 'ic-footer-actions' },
+                    h('button', {
+                      type: 'button', className: 'ic-btn', onClick: openImagePicker,
+                      disabled: savingDraft || busy || pendingImages.length >= MAX_IMAGES_PER_NOTE,
+                      title: t('addImagesTitle'), 'aria-label': t('addImages'),
+                    }, h(ImageIcon), h('span', null, t('addImages'))),
                     microphoneButton,
-                    h('button', { type: 'button', className: 'ic-btn ic-btn-primary', disabled: normalizeText(draft) === '' || busy, onClick: saveDraft }, t('save'))))),
+                    h('button', { type: 'button', className: 'ic-btn ic-btn-primary', disabled: normalizeText(draft) === '' || busy || savingDraft, onClick: saveDraft }, savingDraft ? t('imageSaving') : t('save'))))),
               banner ? h('div', { className: 'ic-message', 'data-tone': banner.tone, role: banner.tone === 'error' ? 'alert' : 'status' },
                 h('span', null, banner.text),
                 h('button', { type: 'button', className: 'ic-link', onClick: function () { setBanner(null); } }, t('close'))) : null,
@@ -2119,7 +2507,8 @@
               h('div', { className: 'ic-toolbar-meta' },
                 h('span', null, hasFilters ? t('resultCount', { count: filtered.length }) : t('noteCount', { count: notes.length })),
                 hasFilters ? h('button', { type: 'button', className: 'ic-link', onClick: clearFilters }, t('clearFilters')) : null),
-              h('div', { className: 'ic-list' }, list)));
+              h('div', { className: 'ic-list' }, list)),
+            previewImage ? h(ImageLightbox, { key: previewImage.id, image: previewImage, t: t, onClose: closePreview }) : null);
         }
 
         function SidebarIcon(props) {
@@ -2145,6 +2534,13 @@
           LEGACY_BACKUP_KEY: LEGACY_BACKUP_KEY,
           normalizeNote: normalizeNote,
           normalizeKeywords: normalizeKeywords,
+          normalizeImages: normalizeImages,
+          imageTypeSupported: imageTypeSupported,
+          MAX_IMAGES_PER_NOTE: MAX_IMAGES_PER_NOTE,
+          MAX_IMAGE_BYTES: MAX_IMAGE_BYTES,
+          imageStorePut: imageStorePut,
+          imageStoreGet: imageStoreGet,
+          imageStoreDelete: imageStoreDelete,
           sortNotes: sortNotes,
           createStore: createStore,
           filterNotes: filterNotes,

@@ -445,4 +445,47 @@ assert.equal(diagnostic.mounted, true);
 assert.equal(diagnostic.service, true);
 assert.equal(diagnostic.error, '');
 
+const imageMetadata = T.normalizeImages([
+  { id: 'img-a', name: '灵感 1.png', type: 'image/png', size: 1000 },
+  { id: 'img-a', name: '重复', type: 'image/png', size: 1000 },
+  { id: 'bad-type', name: 'x.svg', type: 'image/svg+xml', size: 1000 },
+  { id: 'too-big', name: 'big.jpg', type: 'image/jpeg', size: T.MAX_IMAGE_BYTES + 1 },
+  { id: 'img-b', name: '照片.jpg', type: 'IMAGE/JPEG', size: 2000 },
+  { id: 'img-c', name: '图 3.webp', type: 'image/webp', size: 3000 },
+  { id: 'img-d', name: '图 4.gif', type: 'image/gif', size: 4000 },
+  { id: 'img-e', name: '第五张.png', type: 'image/png', size: 5000 },
+]);
+assert.equal(imageMetadata.length, T.MAX_IMAGES_PER_NOTE);
+assert.deepEqual(Array.from(imageMetadata, (image) => image.id), ['img-a', 'img-b', 'img-c', 'img-d']);
+assert.equal(imageMetadata[1].type, 'image/jpeg');
+assert.equal(T.imageTypeSupported('image/svg+xml'), false);
+assert.equal(T.normalizeImages('not an array').length, 0);
+
+let imageClock = 2300000000000;
+const imageStorage = makeStorage();
+const imageStore = T.createStore(imageStorage, () => imageClock);
+assert.equal(T.createStore(makeStorage(), () => imageClock).add('', undefined, imageMetadata).error, 'empty', 'image attachments still need a note sentence');
+assert.equal(imageStore.add('带图的笔记', undefined, imageMetadata).ok, true);
+let imageNote = imageStore.getSnapshot().state.notes[0];
+assert.equal(imageNote.images.length, 4);
+assert.equal(imageNote.text, '带图的笔记');
+assert.equal(imageStore.update(imageNote.id, '改过的正文').ok, true);
+imageNote = imageStore.getSnapshot().state.notes[0];
+assert.equal(imageNote.images.length, 4);
+const exportedWithImages = imageStore.exportJson();
+const exportedObject = JSON.parse(exportedWithImages.json);
+assert.equal('images' in exportedObject.notes[0], false, 'text backup does not claim to contain local image blobs');
+const importedStorage = makeStorage();
+importedStorage.setItem(T.STORE_KEY, JSON.stringify({
+  version: 2, autoExtract: false, legacyMigrated: true,
+  notes: [Object.assign({}, imageNote, { text: '旧正文', updatedAt: imageNote.updatedAt - 1 })],
+}));
+const restoreStore = T.createStore(importedStorage, () => imageClock + 1000);
+const restored = restoreStore.importJson(exportedWithImages.json);
+assert.equal(restored.ok, true);
+assert.equal(restored.updated, 1);
+const restoredImageNote = restoreStore.getSnapshot().state.notes[0];
+assert.equal(restoredImageNote.text, '改过的正文');
+assert.deepEqual(Array.from(restoredImageNote.images, (image) => image.id), ['img-a', 'img-b', 'img-c', 'img-d'], 'text import into an existing note keeps its local images');
+
 console.log('client tests: ok');

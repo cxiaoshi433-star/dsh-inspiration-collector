@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Inspiration collector",
-    "description": "Open Inspiration collector from the left sidebar, type or use DeepSeek Harness built-in speech-to-text, and keep every entry in reverse-chronological order. After saving, DeepSeek extracts one highlighted theme word and 0–5 supporting keywords that are also searchable; you can edit them, extract again, filter by date, export and import. An Auto keywords switch turns extraction off: while on, only saved note text is sent to DeepSeek. Notes stay on this computer; audio is used only for the current transcription and is never saved as a file. Speech requires the built-in Voice input plugin and a one-time local model download."
+    "description": "Open Inspiration collector from the left sidebar, type or use DeepSeek Harness built-in speech-to-text, and keep every entry in reverse-chronological order. After saving, DeepSeek extracts one highlighted theme word and 0–5 supporting keywords that are also searchable; you can edit them, extract again, filter by date, export and import. The composer also accepts up to 4 local images per note, shown as thumbnails and click-to-enlarge previews. Images live only in this computer's IndexedDB; they are not sent to DeepSeek, not used for keywords, and not included in JSON backups. An Auto keywords switch turns extraction off: while on, only saved note text is sent to DeepSeek. Audio is used only for the current transcription and is never saved as a file. Speech requires the built-in Voice input plugin and a one-time local model download."
   }
 }
