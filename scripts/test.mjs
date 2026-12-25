@@ -15,6 +15,8 @@ const sandbox = {
   btoa: (value) => Buffer.from(value, 'binary').toString('base64'),
   Date,
   AbortController,
+  setTimeout,
+  clearTimeout,
 };
 vm.runInNewContext(source, sandbox, { filename: 'client.js' });
 assert.ok(registration, 'client module registers with the module loader');
@@ -382,5 +384,65 @@ assert.equal(abortedNote.keywordsState, 'idle', 'an aborted automatic result is 
 assert.equal(abortedNote.keywordsError, '');
 assert.equal(Object.keys(abortRunner.getSnapshot()).length, 0);
 abortRunner.dispose();
+
+// Regression: the mounted namespace is a Cordis service, not an own property on
+// ctx.remote. The plugin must wait for it through ctx.inject() and then use it.
+const applyStorage = makeStorage();
+sandbox.window.localStorage = applyStorage;
+applyStorage.setItem(T.STORE_KEY, JSON.stringify({
+  version: 2, autoExtract: true, legacyMigrated: true, legacyMigratedAt: 0,
+  notes: [{ id: 'apply-regression-note', text: '一段需要提炼的测试原文。', createdAt: 1, updatedAt: 1 }],
+}));
+let injectedDependency = null;
+let extractionService = null;
+let mountCalls = 0;
+const applyCalls = [];
+const applyContext = {
+  remote: {
+    async $mount(contribution) {
+      mountCalls += 1;
+      assert.equal(contribution.package, 'dsh-inspiration-collector');
+      extractionService = {
+        async extract(text, signal) {
+          applyCalls.push({ text, hasSignal: Boolean(signal && typeof signal.aborted === 'boolean') });
+          return { ok: true, value: { theme: '注入回归主题', keywords: ['注入回归词'] } };
+        },
+      };
+      return async () => {};
+    },
+  },
+  inject(deps, callback) {
+    if (deps.includes('remote.inspirationCollector')) {
+      injectedDependency = deps.slice();
+      callback({ remote: { inspirationCollector: extractionService } });
+      return Promise.resolve();
+    }
+    return { then: () => {}, dispose: async () => {} };
+  },
+  effect(fn) { return fn(); },
+  locale: { register() { return () => {}; }, bind() { return (key) => key; } },
+  slots: { inject(_name, callback) { callback(); return () => {}; }, register() { return () => {}; } },
+};
+await plugin.apply(applyContext);
+assert.deepEqual(Array.from(injectedDependency), ['remote.inspirationCollector']);
+for (let i = 0; i < 60 && applyCalls.length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(mountCalls, 1);
+assert.equal(applyCalls.length, 1);
+assert.equal(applyCalls[0].text, '一段需要提炼的测试原文。');
+assert.equal(applyCalls[0].hasSignal, true);
+for (let i = 0; i < 60; i += 1) {
+  const saved = JSON.parse(applyStorage.getItem(T.STORE_KEY));
+  if (saved.notes[0].keywordsState === 'ready') break;
+  await new Promise((resolve) => setTimeout(resolve, 10));
+}
+const applied = JSON.parse(applyStorage.getItem(T.STORE_KEY));
+assert.equal(applied.notes[0].keywordsState, 'ready');
+assert.equal(applied.notes[0].theme, '注入回归主题');
+assert.deepEqual(Array.from(applied.notes[0].keywords), ['注入回归词']);
+assert.equal(applied.notes[0].text, '一段需要提炼的测试原文。');
+const diagnostic = JSON.parse(applyStorage.getItem('dsh.inspiration-collector.diagnostic.v1'));
+assert.equal(diagnostic.mounted, true);
+assert.equal(diagnostic.service, true);
+assert.equal(diagnostic.error, '');
 
 console.log('client tests: ok');

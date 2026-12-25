@@ -1205,40 +1205,45 @@
 
         let extractionMounted = false;
         let extractionMountError = '';
-        function getExtractionNamespace() {
-          try {
-            const direct = ctx.remote && ctx.remote.inspirationCollector;
-            if (direct) return direct;
-            return typeof ctx.get === 'function' ? ctx.get('remote.inspirationCollector') : undefined;
-          } catch (_error) {
-            return undefined;
-          }
-        }
+        let extractionService = null;
         try {
           await ctx.remote.$mount(EXTRACTION_CONTRIBUTION);
+          const ready = ctx.inject(['remote.inspirationCollector'], function (scope) {
+            extractionService = scope.remote.inspirationCollector;
+          });
+          let readinessTimer;
+          try {
+            await Promise.race([
+              ready,
+              new Promise(function (_, reject) {
+                readinessTimer = setTimeout(function () {
+                  reject(new Error('等待本地关键词接口就绪超时，请重试或重新打开 DSH。'));
+                }, 8000);
+              }),
+            ]);
+          } finally {
+            if (readinessTimer) clearTimeout(readinessTimer);
+          }
+          if (!extractionService) throw new Error('关键词接口已挂载，但没有找到可用的提炼方法。');
           extractionMounted = true;
         } catch (error) {
           extractionMountError = error && error.message ? String(error.message) : String(error);
-          if (getExtractionNamespace()) extractionMounted = true;
           console.warn('inspiration-collector: keyword extraction service is unavailable', error);
         }
         try {
           window.localStorage.setItem('dsh.inspiration-collector.diagnostic.v1', JSON.stringify({
+            at: new Date().toISOString(),
             mounted: extractionMounted,
+            service: Boolean(extractionService),
             error: extractionMountError,
             hasRemote: Boolean(ctx.remote),
-            hasNamespace: Boolean(ctx.remote && ctx.remote.inspirationCollector),
           }));
         } catch (_error) {}
         const runner = createExtractionRunner(store, async function (text, signal) {
-          if (!extractionMounted) {
-            return { ok: false, error: { code: 'inspiration-collector/unavailable', message: extractionMountError || '自动提炼服务还没有准备好，请稍后重试。' } };
+          if (!extractionService) {
+            return { ok: false, error: { code: 'inspiration-collector/unavailable', message: extractionMountError || '自动提炼服务还没有准备好，请重试或重新打开 DSH。' } };
           }
-          const namespace = getExtractionNamespace();
-          if (!namespace || typeof namespace.extract !== 'function') {
-            return { ok: false, error: { code: 'inspiration-collector/unavailable', message: '自动提炼服务还没有准备好，请稍后重试。' } };
-          }
-          return await namespace.extract(text, signal);
+          return await extractionService.extract(text, signal);
         });
         ctx.effect(() => {
           runner.refresh();

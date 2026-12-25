@@ -120,7 +120,7 @@ node scripts/test.mjs
 
 ## 状态
 
-版本 `1.1.0`：已实现主题词/关键词自动提炼、手动修改、过期保护与自动提炼开关，并安装到当前 DSH Desktop `0.3.0-rc.5` profile 中启用。
+版本 `1.1.1`：修正客户端远程提炼命名空间的注入方式；并保留主题词/关键词手动修改、过期保护与自动提炼开关。
 
 - 单测与静态检查通过；真实 Host 的 DeepSeek 提炼已调用成功并返回合法 JSON；旧的两条笔记保留原始时间。
 - DSH 的 `main` 与 `sidebar.panellist` 槽位均显示 `inspiration-collector` 活跃。

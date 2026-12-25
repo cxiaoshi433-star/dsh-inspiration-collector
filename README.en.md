@@ -119,7 +119,7 @@ node scripts/test.mjs
 
 ## Status
 
-Version `1.1.0` adds automatic theme/keyword extraction, manual edits, stale protection and the Auto keywords switch; it is installed and enabled in the current DSH Desktop `0.3.0-rc.5` profile.
+Version `1.1.1` fixes how the client Remote extraction namespace is injected; it keeps automatic theme/keyword extraction, manual edits, stale protection and the Auto keywords switch.
 
 - Static checks and unit tests pass. The real Host DeepSeek call returned valid JSON. The two original legacy notes keep their original timestamps.
 - DSH's `main` and `sidebar.panellist` slots report `inspiration-collector` active.
