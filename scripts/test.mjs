@@ -488,4 +488,66 @@ const restoredImageNote = restoreStore.getSnapshot().state.notes[0];
 assert.equal(restoredImageNote.text, '改过的正文');
 assert.deepEqual(Array.from(restoredImageNote.images, (image) => image.id), ['img-a', 'img-b', 'img-c', 'img-d'], 'text import into an existing note keeps its local images');
 
+// Layout preference: normalized, stored separately from note data, and safe when storage is unavailable.
+assert.equal(T.LAYOUT_KEY, 'dsh.inspiration-collector.layout.v1');
+assert.notEqual(T.LAYOUT_KEY, T.STORE_KEY, 'layout preference does not touch note data');
+assert.equal(T.normalizeLayoutMode('horizontal'), 'horizontal');
+assert.equal(T.normalizeLayoutMode('vertical'), 'vertical');
+assert.equal(T.normalizeLayoutMode('  HORIZONTAL  '), 'horizontal');
+assert.equal(T.normalizeLayoutMode('grid'), 'vertical');
+assert.equal(T.normalizeLayoutMode(''), 'vertical');
+assert.equal(T.normalizeLayoutMode(null), 'vertical');
+assert.equal(T.normalizeLayoutMode(undefined), 'vertical');
+const layoutStorage = makeStorage();
+assert.equal(T.readLayoutMode(layoutStorage), 'vertical', 'defaults to the vertical timeline');
+assert.equal(T.writeLayoutMode(layoutStorage, 'horizontal').ok, true);
+assert.equal(layoutStorage.getItem(T.LAYOUT_KEY), 'horizontal');
+assert.equal(T.readLayoutMode(layoutStorage), 'horizontal', 'layout choice persists across reloads');
+assert.equal(T.writeLayoutMode(layoutStorage, 'unknown').mode, 'vertical');
+assert.equal(layoutStorage.getItem(T.LAYOUT_KEY), 'vertical');
+layoutStorage.setItem(T.LAYOUT_KEY, 'unexpected');
+assert.equal(T.readLayoutMode(layoutStorage), 'vertical', 'unknown stored values normalize to vertical');
+const brokenLayoutStorage = {
+  getItem() { throw new Error('blocked'); },
+  setItem() { throw new Error('blocked'); },
+};
+assert.equal(T.readLayoutMode(brokenLayoutStorage), 'vertical', 'unreadable preference falls back without throwing');
+assert.deepEqual({ ...T.writeLayoutMode(brokenLayoutStorage, 'horizontal') }, { ok: false, mode: 'horizontal', error: 'write' });
+assert.equal(T.readLayoutMode(null), 'vertical');
+assert.equal(T.writeLayoutMode(null, 'horizontal').ok, false);
+let layoutWriteCalls = 0;
+const guardedLayoutStorage = {
+  getItem() { return null; },
+  setItem() { layoutWriteCalls += 1; },
+};
+assert.deepEqual({ ...T.resolveLayoutChoice(guardedLayoutStorage, 'horizontal', 'horizontal') },
+  { ok: true, mode: 'horizontal', changed: false }, 'choosing the current layout is a no-op');
+assert.equal(layoutWriteCalls, 0);
+assert.deepEqual({ ...T.resolveLayoutChoice(guardedLayoutStorage, 'vertical', 'horizontal') },
+  { ok: true, mode: 'horizontal', changed: true });
+assert.equal(layoutWriteCalls, 1);
+assert.deepEqual({ ...T.resolveLayoutChoice(brokenLayoutStorage, 'vertical', 'horizontal') },
+  { ok: false, mode: 'vertical', changed: false, error: 'write' }, 'a failed save keeps the current layout');
+assert.deepEqual({ ...T.resolveLayoutChoice(brokenLayoutStorage, 'horizontal', 'vertical') },
+  { ok: false, mode: 'horizontal', changed: false, error: 'write' }, 'a failed save does not pretend the request succeeded');
+assert.deepEqual({ ...T.resolveLayoutChoice(null, 'vertical', 'horizontal') },
+  { ok: false, mode: 'vertical', changed: false, error: 'write' });
+layoutStorage.setItem(T.LAYOUT_KEY, 'horizontal');
+const layoutNoteStorage = makeStorage();
+layoutNoteStorage.setItem(T.LAYOUT_KEY, 'horizontal');
+const layoutNoteStore = T.createStore(layoutNoteStorage, () => clock);
+assert.equal(layoutNoteStore.add('切换排版后仍然能记下').ok, true);
+assert.equal(layoutNoteStorage.getItem(T.LAYOUT_KEY), 'horizontal', 'saving notes leaves the layout preference intact');
+assert.equal(layoutNoteStore.getSnapshot().state.notes[0].text, '切换排版后仍然能记下');
+
+// Keyword chips keep a selected state only while the active search matches that word.
+assert.equal(T.isKeywordActive('旋律', '旋律'), true);
+assert.equal(T.isKeywordActive('  旋律  ', ' 旋律 '), true);
+assert.equal(T.isKeywordActive('MELODY', 'melody'), true);
+assert.equal(T.isKeywordActive('', '旋律'), false);
+assert.equal(T.isKeywordActive('   ', '旋律'), false);
+assert.equal(T.isKeywordActive('旋律', ''), false);
+assert.equal(T.isKeywordActive('旋律', null), false);
+assert.equal(T.isKeywordActive('副歌', '旋律'), false);
+
 console.log('client tests: ok');

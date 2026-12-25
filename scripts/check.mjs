@@ -82,4 +82,30 @@ for (const file of ['README.md', 'README.en.md']) {
   assert.ok(readme.includes('github.com') || readme.includes('GitHub'), `${file} includes repository guidance`);
 }
 
+const cssStart = client.indexOf('const CSS = [');
+const cssEnd = client.indexOf("].join('\\n');", cssStart);
+assert.ok(cssStart !== -1 && cssEnd > cssStart, 'client stylesheet is present');
+const css = client.slice(cssStart, cssEnd);
+assert.ok(client.includes("const LAYOUT_KEY = 'dsh.inspiration-collector.layout.v1'"), 'layout preference has its own local key');
+assert.ok(client.includes('function normalizeLayoutMode(') && client.includes('function readLayoutMode(') && client.includes('function writeLayoutMode(') && client.includes('function resolveLayoutChoice('), 'layout preference helpers exist');
+assert.ok(client.includes("'data-layout': layout"), 'list exposes the selected layout');
+assert.ok(client.includes("'aria-pressed': layout === 'vertical'") && client.includes("'aria-pressed': layout === 'horizontal'"), 'layout buttons expose pressed state');
+assert.ok(client.includes('className: \'ic-layout-switch\', role: \'group\''), 'layout buttons are grouped accessibly');
+assert.ok(client.includes("'aria-pressed': active"), 'keyword chips expose their searched state');
+assert.ok(client.includes("layoutVertical: '竖向'") && client.includes("layoutHorizontal: '横向'"), 'Chinese layout copy exists');
+assert.ok(client.includes("layoutVertical: 'Vertical'") && client.includes("layoutHorizontal: 'Horizontal'"), 'English layout copy exists');
+assert.ok(client.includes("layoutSaveFailed: '排版没能保存到本机，已保留当前排版。'") && client.includes("layoutSaveFailed: 'The layout could not be saved on this computer, so the current layout was kept.'"), 'layout save failure copy exists in both languages');
+assert.ok(client.includes("flash(t('layoutSaveFailed'), 'error')"), 'a failed layout save is surfaced to the user and does not switch the view');
+assert.ok(css.includes('.ic-list[data-layout="horizontal"] .ic-note-top{flex-direction:column;align-items:stretch;gap:8px}') && css.includes('.ic-list[data-layout="horizontal"] .ic-note-side{flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;width:100%;gap:4px 10px}'), 'horizontal cards move time and actions to a full-width row under the keywords');
+assert.ok(css.includes("'.ic-note-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px 18px}'"), 'vertical cards keep the original header layout');
+assert.ok(css.includes('.ic-list[data-layout="horizontal"]') && css.includes('repeat(auto-fit,minmax(min(100%,320px),1fr))'), 'horizontal layout is an adaptive multi-column grid');
+assert.ok(css.includes('@media (max-width:680px){.ic-list[data-layout="horizontal"]{grid-template-columns:minmax(0,1fr)}}'), 'horizontal layout falls back to one column on narrow screens');
+assert.ok(css.includes('.ic-keyword:hover') && css.includes('.ic-keyword:active') && css.includes('.ic-keyword[aria-pressed="true"]'), 'keyword chips have hover, press and selected styles');
+assert.ok(css.includes('.ic-keyword:focus-visible'), 'keyword chips keep a visible keyboard focus style');
+const reducedStart = css.indexOf('@media (prefers-reduced-motion:reduce)');
+assert.ok(reducedStart !== -1, 'has a reduced-motion block');
+const reducedCss = css.slice(reducedStart);
+assert.ok(reducedCss.includes('.ic-list[data-layout] .ic-note{animation:none}') && reducedCss.includes('.ic-keyword') && reducedCss.includes('transition:none') && reducedCss.includes('transform:none'), 'reduced motion disables layout and chip animation');
+assert.ok(!/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i.test(css), 'stylesheet uses theme tokens and color-mix instead of hardcoded colours');
+
 console.log('manifest / static checks: ok');
